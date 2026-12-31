@@ -251,21 +251,27 @@
   /* La bibliotheque est chargee avant le clic : une fenetre ne s'ouvre que juste apres un clic. */
   const ytPret = () => { if (RELAIS && location.origin === new URL(ICI).origin && /^#(programmer|comptes)/.test(location.hash)) gis().catch(() => {}); };
   connecte.then(ytPret); addEventListener('hashchange', ytPret);
-  const ytFenetre = choix => ytf ??= (async () => {
+  /* La chaine est un compte de marque : sans choix affiche, Google prend l'adresse mail, qui n'a pas de chaine. On demande donc
+     toujours de choisir, et l'autorisation complete apres un mauvais choix. */
+  let ytRate = false;
+  const ytFenetre = () => ytf ??= (async () => {
     if (location.origin !== new URL(ICI).origin) throw { message: 'YouTube se connecte seulement depuis le site en ligne' };
-    const g = await gis(), j = await new Promise((y, x) => g.initTokenClient({ client_id: YT.id, scope: YT.droit, callback: r => r.access_token ? y(r) : x({ message: r.error === 'access_denied' ? 'connexion à YouTube annulée' : 'Google a refusé la connexion (' + (r.error || 'inconnu') + ')' }), error_callback: e => x({ message: e?.type === 'popup_failed_to_open' ? 'la fenêtre de Google a été bloquée, autorise les fenêtres de ce site puis réessaie' : 'connexion à YouTube annulée' }) }).requestAccessToken({ prompt: choix ? 'select_account' : '' }));
+    const g = await gis(), j = await new Promise((y, x) => g.initTokenClient({ client_id: YT.id, scope: YT.droit, callback: r => r.access_token ? y(r) : x({ message: r.error === 'access_denied' ? 'connexion à YouTube annulée' : 'Google a refusé la connexion (' + (r.error || 'inconnu') + ')' }), error_callback: e => x({ message: e?.type === 'popup_failed_to_open' ? 'la fenêtre de Google a été bloquée, autorise les fenêtres de ce site puis réessaie' : 'connexion à YouTube annulée' }) }).requestAccessToken({ prompt: ytRate ? 'select_account consent' : 'select_account' }));
     if (!g.hasGrantedAllScopes(j, YT.droit)) throw { message: 'Google n’a pas donné l’autorisation YouTube, recommence et coche la case' };
+    ytRate = true;
     const { items } = await yt('/youtube/v3/channels?part=snippet&mine=true', { jeton: j.access_token }), c = items?.[0];
-    if (!c) throw { message: 'ce compte Google n’a pas de chaîne YouTube' };
-    if (c.id !== YT.chaine) { g.revoke(j.access_token); throw { message: `tu as choisi la chaîne « ${c.snippet.title} ». Recommence et choisis MEO Studio` }; }
+    ytRate = c?.id !== YT.chaine;
+    if (!c) throw { message: 'tu as choisi l’adresse mail, qui n’a pas de chaîne. Réessaie et choisis « MEO Studio » dans la fenêtre de Google' };
+    if (c.id !== YT.chaine) { g.revoke(j.access_token); throw { message: `tu as choisi la chaîne « ${c.snippet.title} ». Réessaie et choisis « MEO Studio » dans la fenêtre de Google` }; }
     ranger('YouTube', { a: j.access_token, e: Date.now() + (+j.expires_in || 3600) * 1000, nom: c.snippet.title }); return j.access_token;
   })().finally(() => { ytf = null; });
+  const ytValable = () => { const g = acc('YouTube'); return !!g.a && g.e > Date.now() + 3e5; };
   async function ytAcces(choix) {
-    const g = acc('YouTube'); if (!choix && g.a && g.e > Date.now() + 3e5) return g.a;
+    if (!choix && ytValable()) return acc('YouTube').a;
     if (navigator.userActivation && !navigator.userActivation.isActive) throw YTRELIE;
-    return ytFenetre(choix || !g.a);
+    return ytFenetre();
   }
-  const YTERR = { quotaExceeded: 'la limite gratuite de YouTube est atteinte pour aujourd’hui, réessaie demain', rateLimitExceeded: 'trop de demandes à YouTube, réessaie dans quelques minutes', uploadLimitExceeded: 'la chaîne a atteint sa limite de vidéos pour aujourd’hui, réessaie demain', youtubeSignupRequired: 'ce compte Google n’a pas de chaîne YouTube', invalidTitle: 'YouTube refuse ce titre', invalidDescription: 'YouTube refuse cette description', invalidPublishAt: 'YouTube refuse cette heure de sortie' };
+  const YTERR = { quotaExceeded: 'la limite gratuite de YouTube est atteinte pour aujourd’hui, réessaie demain', rateLimitExceeded: 'trop de demandes à YouTube, réessaie dans quelques minutes', uploadLimitExceeded: 'la chaîne a atteint sa limite de vidéos pour aujourd’hui, réessaie demain', youtubeSignupRequired: 'tu as choisi l’adresse mail, qui n’a pas de chaîne. Réessaie et choisis « MEO Studio » dans la fenêtre de Google', invalidTitle: 'YouTube refuse ce titre', invalidDescription: 'YouTube refuse cette description', invalidPublishAt: 'YouTube refuse cette heure de sortie' };
   const ytRefus = (st, j) => { const e = j?.error, k = e?.errors?.[0]?.reason; return st === 429 ? { message: YTERR.rateLimitExceeded } : { message: YTERR[k] || 'YouTube a refusé (' + (k || st) + (e?.message ? ' : ' + String(e.message).replace(/<[^>]*>/g, '').slice(0, 140) : '') + ')' }; };
   async function yt(chemin, o = {}) {
     const a = o.jeton || await ytAcces(); let r;
@@ -375,7 +381,7 @@
   const publier = {
     comptes, envoyer,
     /* A appeler juste apres le clic : ouvre la fenetre de Google si l'acces a YouTube manque ou a expire. */
-    youtube: () => ytAcces(),
+    youtube: () => ytAcces(), youtubeOk: ytValable,
     async programmer(o) {
       if (o.reseau === 'youtube') return ytEnvoyer(o);
       const T = await comptes(), c = T[o.reseau], ia = o.ia ? { isAiGenerated: true } : {}; if (!c) throw { message: "ce compte n'est pas relié à la publication" };
