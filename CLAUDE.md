@@ -1,9 +1,11 @@
 # Consignes pour Claude
 - Lis `LISEZ-MOI.md`. App en une page, sans compilation : `index.html` et `connexion.js`. Interface en français.
-- Le dépôt est public : jamais de clé secrète, de mot de passe ou de données du studio.
+- Le dépôt est public : jamais de clé secrète, de mot de passe ou de données du studio. Seule exception : `roblox.json` (branche `donnees`), qui contient uniquement des chiffres que Roblox affiche déjà à tout le monde.
 - `index.html` ne parle à l'extérieur que par `window.claude.use(...)`, défini dans `connexion.js`. Garder cette séparation.
 - Déclarer les variables utilisées au démarrage avant `route()`, sinon écran blanc. Garder l'échappement `esc()`.
 - Nouveau champ ou nouvelle table : donner le SQL à faire passer par Irvyn AVANT de publier, et mettre à jour `base-de-donnees/schema.sql`.
+- Quota Supabase à préserver : ne jamais relire une table entière à chaque changement (voir `appliquer` dans `connexion.js`). Les chiffres Roblox viennent du robot GitHub (`robot/roblox.mjs`) et ne s'écrivent jamais dans Supabase.
+- Design : style Apple. Le bleu sert aux actions, le dégradé MEO au logo et à ce que fait Claude. Contraste 4,5:1 minimum, clair et sombre.
 - Pas encore branchés : statistiques, publication, mails, IA. Ils doivent passer par des fonctions serveur Supabase qui gardent les clés.
 - Ne pas modifier `version.txt` ni les numéros `?v=` : `publier.ps1` s'en charge.
 - À la fin d'un changement, donner la ligne à coller : `powershell -ExecutionPolicy Bypass -File .\publier.ps1 "..."`

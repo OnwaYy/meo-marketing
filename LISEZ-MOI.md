@@ -28,9 +28,16 @@ Ouvre `index.html` d'un double-clic. **Attention : c'est la vraie base**, ce que
 |---|---|
 | `index.html` | Toute l'interface |
 | `connexion.js` | Portail de connexion, base de données, images, mises à jour |
+| `robot/roblox.mjs` | Lit les chiffres publics de Roblox, lancé par GitHub (`.github/workflows/roblox.yml`), sans utiliser Supabase |
+| `icone.png` | Icône de l'app installée, coins arrondis |
 | `supabase.js` | Bibliothèque Supabase 2.121.0, ne pas modifier |
 | `base-de-donnees/schema.sql` | Structure de la base en place |
 | `version.txt` | Géré par `publier.ps1`, ne pas modifier |
+
+## Les chiffres Roblox
+Un robot GitHub gratuit lit Roblox toutes les 5 minutes (GitHub le lance parfois en retard) et écrit `roblox.json` sur la branche `donnees`.
+L'app lit ce fichier : aucune requête Supabase. Pour le voir ou le lancer à la main : onglet **Actions** du dépôt, « Chiffres Roblox ».
+GitHub coupe ces robots après 60 jours sans mise à jour du dépôt : il suffit alors de le réactiver au même endroit.
 
 ## Ce que ce dossier ne permet pas
 Changer la structure de la base (nouvelle table, nouveau champ) ou les fonctions serveur se fait dans Supabase, avec le compte d'Irvyn.

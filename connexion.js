@@ -9,13 +9,13 @@
 
   /* ---------- portail ---------- */
   document.head.insertAdjacentHTML('beforeend', `<style>
-#porte{position:fixed;inset:0;z-index:19;display:grid;place-items:center;padding:24px 16px;overflow-y:auto;background:var(--pg)}
-#porte form{width:min(100%,420px);display:grid;gap:16px;background:var(--bg);color:var(--ink);padding:32px 28px;clip-path:polygon(0 0,calc(100% - 44px) 0,100% 25px,100% 100%,0 100%)}
-#porte .ent{display:flex;gap:14px;align-items:center}#porte .ent svg{width:46px;height:54px;flex:none;fill:var(--instagram)}#porte h1{font-size:28px}
-#porte input{font-size:16px}#porte .lien{background:none;color:var(--ink);box-shadow:none;text-decoration:underline;text-underline-offset:3px;font-weight:500}
-#porte .err{color:var(--youtube);font-weight:600;font-size:14px}#porte .err:empty{display:none}#qui{overflow-wrap:anywhere}</style>`);
+#porte{position:fixed;inset:0;z-index:19;display:grid;place-items:center;padding:24px 16px;overflow-y:auto;background:var(--bg)}
+#porte form{width:min(100%,400px);display:grid;gap:16px;background:var(--cell);color:var(--ink);padding:36px 28px 24px;border-radius:28px;box-shadow:0 0 0 .5px var(--line),0 20px 60px #0000001a;animation:rise .5s var(--e) both}
+#porte .ent{display:grid;gap:16px;justify-items:center;text-align:center;margin-bottom:4px}#porte .app-ic{width:72px;height:72px;border-radius:18px}#porte .app-ic svg{width:44px;height:52px}#porte h1{font-size:26px}
+#pgo{min-height:50px;font-size:17px}#porte .lien{background:none;color:var(--link);font-weight:500}#porte .lien:hover{text-decoration:underline}
+#porte .err{color:var(--red);font-weight:500;font-size:14px}#porte .err:empty{display:none}</style>`);
   document.body.insertAdjacentHTML('beforeend', `<div id="porte" hidden><form id="fporte" novalidate>
-<div class="ent"><svg viewBox="114 78 552 646" aria-hidden="true"><use href="#meo" x="114" y="78" width="552" height="646"/></svg><h1 id="pt">Se connecter</h1></div>
+<div class="ent"><span class="app-ic"><svg aria-hidden="true"><use href="#meo"/></svg></span><h1 id="pt">Se connecter</h1></div>
 <label id="pnl" hidden>Prénom ou pseudo<input id="pn" maxlength="40" autocomplete="nickname"></label>
 <label>E-mail<input id="pe" type="email" autocomplete="email"></label>
 <label>Mot de passe<input id="pm" type="password" autocomplete="current-password" maxlength="72"></label>
@@ -49,10 +49,11 @@
     if (!error && !data) { await sb.auth.signOut({ scope: 'local' }); ouvrir("Ce compte n'a pas accès à l'app."); return; }
     moi = data?.nom || s.user.email;
     $('porte').hidden = true; document.querySelector('.app').inert = false; $('pm').value = '';
-    if (!$('sortir')) {
+    /* Compte : en bas du menu sur ordinateur, dans « Plus » sur téléphone. */
+    for (const f of document.querySelectorAll('.foot')) if (!f.firstChild) {
       const p = document.createElement('p'), b = document.createElement('button');
-      p.id = 'qui'; p.textContent = 'Connecté : ' + moi; b.id = 'sortir'; b.className = 'q'; b.type = 'button'; b.textContent = 'Se déconnecter';
-      b.onclick = () => sb.auth.signOut({ scope: 'local' }); document.querySelector('.foot').append(p, b);
+      p.textContent = 'Connecté : ' + moi; b.className = 'q'; b.type = 'button'; b.textContent = 'Se déconnecter';
+      b.onclick = () => sb.auth.signOut({ scope: 'local' }); f.append(p, b);
     }
     entrer();
   }
@@ -60,11 +61,13 @@
   sb.auth.getSession().then(({ data }) => data.session ? accueillir(data.session) : ouvrir(), () => ouvrir());
 
   /* ---------- donnees ---------- */
-  const subs = new Map(), vus = new Map(), tours = new Map();
+  /* Economie de quota : une table entiere n'est lue qu'a l'ouverture, apres une coupure, ou au retour sur l'app si la
+     derniere lecture a plus de 10 minutes. Le reste du temps, chaque changement arrive avec sa ligne et s'applique ici. */
+  const subs = new Map(), vus = new Map(), tours = new Map(), encours = new Set(); let lu = 0;
   const net = r => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null));
   async function charger(c) {
     const l = subs.get(c); if (!l) return;
-    const n = (tours.get(c) || 0) + 1; tours.set(c, n);
+    const n = (tours.get(c) || 0) + 1; tours.set(c, n); encours.add(c);
     try {
       const rows = [];
       for (let i = 0; ; i += 1000) {
@@ -73,14 +76,33 @@
         rows.push(...data.map(net)); if (data.length < 1000) break;
       }
       if (tours.get(c) !== n) return; // une lecture plus recente est partie
-      vus.set(c, new Map(rows.map(r => [r.id, r])));
-      const s = { docs: rows.map(({ id, ...d }) => ({ id, exists: true, data: () => d })), metadata: { fromCache: false } };
-      for (const [ok] of l) ok(s);
+      vus.set(c, new Map(rows.map(r => [r.id, r]))); lu = Date.now();
+      montrer(c);
     } catch (e) { if (tours.get(c) === n) for (const [, ko] of l) ko?.(e); }
+    finally { if (tours.get(c) === n) encours.delete(c); }
+  }
+  function montrer(c) {
+    const rows = [...vus.get(c).values()].sort((a, b) => a.id < b.id ? -1 : 1);
+    const s = { docs: rows.map(({ id, ...d }) => ({ id, exists: true, data: () => d })), metadata: { fromCache: false } };
+    for (const [ok] of subs.get(c) || []) ok(s);
   }
   const att = new Map(), bientot = c => { clearTimeout(att.get(c)); att.set(c, setTimeout(charger, 150, c)); };
   const tout = () => { for (const c of subs.keys()) bientot(c); };
+  const aff = new Map(), afficher = c => { clearTimeout(aff.get(c)); aff.set(c, setTimeout(montrer, 60, c)); };
   const egal = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  /* Un changement recu en direct : on l'applique sans relire la table. Au moindre doute, on relit. */
+  function appliquer(m) {
+    const c = m.table; if (!subs.has(c)) return;
+    const t = vus.get(c), sup = m.eventType === 'DELETE', id = (sup ? m.old : m.new)?.id;
+    if (!t || encours.has(c) || id == null || m.errors?.length) return bientot(c);
+    if (sup) { if (t.delete(id)) afficher(c); return; }
+    const av = t.get(id);
+    if (!av && m.eventType === 'UPDATE') return bientot(c);
+    const ap = net({ ...av, ...m.new }); // un long texte inchange peut manquer dans le message : on garde celui qu'on a
+    if (!egal(av, ap)) { t.set(id, ap); afficher(c); }
+  }
+  /* Apres sa propre ecriture : meme principe. */
+  const noter = (c, id, d) => { const t = vus.get(c); if (!t || encours.has(c)) return bientot(c); d ? t.set(id, net({ ...d, id })) : t.delete(id); afficher(c); };
   /* N'envoie que les champs modifies : deux personnes peuvent changer la meme fiche sans s'ecraser. */
   async function ecrire(c, id, d) {
     d = JSON.parse(JSON.stringify(d));
@@ -91,22 +113,22 @@
       if (!Object.keys(ch).length) return;
       const { data, error } = await sb.from(c).update(ch).eq('id', id).select('id');
       if (error) throw error;
-      if (data.length) { vus.get(c).set(id, net({ ...av, ...ch })); bientot(c); return; }
+      if (data.length) { noter(c, id, { ...vus.get(c).get(id), ...ch }); return; }
     }
     const { error } = await sb.from(c).upsert({ ...d, id });
     if (error) throw error;
-    bientot(c);
+    noter(c, id, d);
   }
   const db = {
     collection: c => ({ onSnapshot(ok, ko) { if (!subs.has(c)) subs.set(c, new Set()); const p = [ok, ko]; subs.get(c).add(p); charger(c); return () => subs.get(c).delete(p); } }),
     doc: ch => { const i = ch.indexOf('/'), c = ch.slice(0, i), id = ch.slice(i + 1); return {
       set: d => ecrire(c, id, d),
-      delete: async () => { const { error } = await sb.from(c).delete().eq('id', id); if (error) throw error; vus.get(c)?.delete(id); bientot(c); } }; }
+      delete: async () => { const { error } = await sb.from(c).delete().eq('id', id); if (error) throw error; noter(c, id, null); } }; }
   };
-  /* Direct : chaque changement d'un collegue recharge la liste concernee. Au retour sur l'app, on relit tout. */
+  /* Direct : chaque changement d'un collegue s'applique tout de suite. SUBSCRIBED revient apres une coupure : la, on relit tout. */
   connecte.then(() => {
-    sb.channel('equipe').on('postgres_changes', { event: '*', schema: 'public' }, m => { if (subs.has(m.table)) bientot(m.table); }).subscribe(s => { if (s === 'SUBSCRIBED') tout(); });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) tout(); });
+    sb.channel('equipe').on('postgres_changes', { event: '*', schema: 'public' }, appliquer).subscribe(s => { if (s === 'SUBSCRIBED') tout(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lu > 6e5) tout(); });
   });
 
   const assets = {
@@ -119,6 +141,14 @@
     },
     async delete(id) { if (String(id).startsWith('s-')) await sb.storage.from('images').remove([id]); }
   };
+  /* Chiffres Roblox (joueurs, visites, favoris, votes, badges, membres) : fichier public ecrit par le robot GitHub, voir
+     robot/roblox.mjs. Aucune requete Supabase. L'API de GitHub est plus fraiche mais limitee : si elle refuse, l'autre adresse. */
+  const DEPOT = 'OnwaYy/meo-marketing';
+  const roblox = { async lire() {
+    for (const [u, headers] of [[`https://api.github.com/repos/${DEPOT}/contents/roblox.json?ref=donnees`, { accept: 'application/vnd.github.raw+json' }], [`https://raw.githubusercontent.com/${DEPOT}/donnees/roblox.json`, {}]])
+      try { const r = await fetch(u, { headers, signal: AbortSignal.timeout(10000) }); if (r.ok) return await r.json(); } catch {}
+    return null;
+  } };
   /* PAS ENCORE BRANCHE : statistiques (Windsor), publication (vidIQ, Buffer), mails (Gmail), IA. A faire passer par des
      fonctions serveur Supabase qui gardent les cles. Voir DOCUMENTATION.md, partie 5. */
   const mcp = { describeTool: async () => ({}), callTool: async () => { throw { code: 'server_not_connected' }; } };
@@ -131,11 +161,11 @@
       if (!r.ok || !/^\d+$/.test(v) || +v <= +V) return;
       const b = document.createElement('button'); b.id = 'maj'; b.type = 'button'; b.textContent = 'Mettre à jour';
       b.onclick = async () => { b.disabled = true; await fetch(location.pathname, { cache: 'reload' }).catch(() => {}); location.reload(); };
-      document.querySelector('.foot').prepend(b);
+      $('mot').before(b);
     } catch {}
   }
   maj(); setInterval(maj, 300000); document.addEventListener('visibilitychange', () => { if (!document.hidden) maj(); });
 
-  const espaces = { db, assets, mcp, sample: null, desktop: null };
+  const espaces = { db, assets, mcp, roblox, sample: null, desktop: null };
   window.claude = { use: async n => { await connecte; return espaces[n] ?? null; } };
 })();

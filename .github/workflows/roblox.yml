@@ -1,0 +1,32 @@
+# Met à jour les chiffres Roblox de l'app. Gratuit (dépôt public) et sans aucune requête Supabase. Voir robot/roblox.mjs.
+name: Chiffres Roblox
+on:
+  schedule:
+    - cron: '*/5 * * * *' # le minimum permis par GitHub, qui le lance parfois avec du retard
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['robot/**', '.github/workflows/roblox.yml']
+permissions:
+  contents: write
+concurrency:
+  group: roblox
+jobs:
+  lire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+      - name: Lire Roblox et ranger les chiffres dans la branche « donnees »
+        run: |
+          F="$RUNNER_TEMP/roblox.json"
+          # Reprend l'historique. Si la branche existe mais ne se lit pas, on s'arrête : l'historique ne doit pas se perdre.
+          B=$(git ls-remote origin refs/heads/donnees)
+          if [ -n "$B" ]; then git fetch -q --depth 1 origin donnees; git show FETCH_HEAD:roblox.json > "$F"; fi
+          node robot/roblox.mjs "$F"
+          if [ ! -s "$F" ]; then echo "Aucun chiffre pour l'instant."; exit 0; fi
+          # Un seul commit, remplacé à chaque fois : le dépôt ne grossit pas et « main » ne bouge pas.
+          O=$(git hash-object -w "$F")
+          T=$(printf '100644 blob %s\troblox.json\n' "$O" | git mktree)
+          C=$(git -c user.name='Robot Roblox' -c user.email='robot@users.noreply.github.com' commit-tree "$T" -m 'Chiffres Roblox')
+          git push -q -f origin "$C:refs/heads/donnees"
