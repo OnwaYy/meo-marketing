@@ -249,14 +249,14 @@
   let gsi = null, ytf = null;
   const gis = () => gsi ??= new Promise((y, x) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = () => y(window.google.accounts.oauth2); s.onerror = () => { gsi = null; s.remove(); x({ message: 'la fenêtre de Google ne se charge pas, désactive ton bloqueur de publicités pour ce site' }); }; document.head.append(s); });
   /* La bibliotheque est chargee avant le clic : une fenetre ne s'ouvre que juste apres un clic. */
-  const ytPret = () => { if (RELAIS && location.origin === new URL(ICI).origin && /^#(programmer|comptes)/.test(location.hash)) gis().catch(() => {}); };
+  const ytPret = () => { if (RELAIS && location.origin === new URL(ICI).origin && /^#(programmer|comptes|calendrier)/.test(location.hash)) gis().catch(() => {}); };
   connecte.then(ytPret); addEventListener('hashchange', ytPret);
   /* La chaine est un compte de marque : sans choix affiche, Google prend l'adresse mail, qui n'a pas de chaine. On demande donc
      toujours de choisir, et l'autorisation complete apres un mauvais choix. */
   let ytRate = false;
   const ytFenetre = () => ytf ??= (async () => {
     if (location.origin !== new URL(ICI).origin) throw { message: 'YouTube se connecte seulement depuis le site en ligne' };
-    const g = await gis(), j = await new Promise((y, x) => g.initTokenClient({ client_id: YT.id, scope: YT.droit, callback: r => r.access_token ? y(r) : x({ message: r.error === 'access_denied' ? 'connexion à YouTube annulée' : 'Google a refusé la connexion (' + (r.error || 'inconnu') + ')' }), error_callback: e => x({ message: e?.type === 'popup_failed_to_open' ? 'la fenêtre de Google a été bloquée, autorise les fenêtres de ce site puis réessaie' : 'connexion à YouTube annulée' }) }).requestAccessToken({ prompt: ytRate ? 'select_account consent' : 'select_account' }));
+    const g = await gis(), j = await new Promise((y, x) => g.initTokenClient({ client_id: YT.id, scope: YT.droit, callback: r => r.access_token ? y(r) : x({ message: r.error === 'access_denied' ? 'connexion à YouTube annulée' : 'Google a refusé la connexion (' + (r.error || 'inconnu') + ')' }), error_callback: e => x({ message: e?.type === 'popup_failed_to_open' ? (navigator.standalone ? 'la fenêtre de Google ne s’ouvre pas depuis l’icône de l’écran d’accueil. Ouvre le site dans Safari' : matchMedia('(pointer:coarse)').matches ? 'ton téléphone a bloqué la fenêtre de Google. Touche encore une fois le bouton' : 'la fenêtre de Google a été bloquée, autorise les fenêtres de ce site puis réessaie') : 'connexion à YouTube annulée' }) }).requestAccessToken({ prompt: ytRate ? 'select_account consent' : 'select_account' }));
     if (!g.hasGrantedAllScopes(j, YT.droit)) throw { message: 'Google n’a pas donné l’autorisation YouTube, recommence et coche la case' };
     ytRate = true;
     const { items } = await yt('/youtube/v3/channels?part=snippet&mine=true', { jeton: j.access_token }), c = items?.[0];
@@ -286,7 +286,7 @@
     const f = o.fichier, N = f?.size; if (!N) throw { message: 'choisis à nouveau la vidéo, elle n’est plus en mémoire' };
     const corps = { snippet: { title: o.titre, description: o.texte.replace(/[<>]/g, ''), categoryId: '20' }, status: { privacyStatus: 'private', publishAt: new Date(o.at).toISOString(), ...(o.ia ? { containsSyntheticMedia: true } : {}) } };
     const ouvrir = async () => {
-      const r = await yt('/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', { methode: 'POST', brut: 1, corps, entetes: { 'x-upload-content-length': String(N), 'x-upload-content-type': /\.mov$/i.test(f.name) ? 'video/quicktime' : 'video/mp4' } }), l = r.headers.get('location');
+      const r = await insiste(() => yt('/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', { methode: 'POST', brut: 1, corps, entetes: { 'x-upload-content-length': String(N), 'x-upload-content-type': /\.mov$/i.test(f.name) ? 'video/quicktime' : 'video/mp4' } }), YTMUET), l = r.headers.get('location');
       if (!l || !new URL(l).hostname.endsWith('.googleapis.com')) throw { message: 'YouTube n’a pas ouvert l’envoi, réessaie' }; return l;
     };
     const DOUTE = { doute: 1, message: 'pas de réponse de YouTube : vérifie sur la chaîne avant de recommencer' };
@@ -299,8 +299,8 @@
         if (r.st >= 500 || r.st === 408 || r.st === 429 || r.st === 308) throw { coupe: 1 };
       } catch (e) {
         if (!e?.coupe) throw e; tout ||= !!e.tout;
-        if (++rate > 6) throw tout ? DOUTE : { message: 'l’envoi vers YouTube a été coupé. Vérifie ta connexion et recommence' };
-        await pause(1500 * rate); continue;
+        if ((rate = document.hidden ? 1 : rate + 1) > 6) throw tout ? DOUTE : { message: 'l’envoi vers YouTube a été coupé. Vérifie ta connexion et recommence' };
+        await pause(1500 * Math.min(rate, 6)); continue;
       }
       if (r.st === 200 || r.st === 201) { if (!r.j?.id) throw DOUTE; o.avance?.(1); return ytVoir(r.j); }
       if ((r.st === 404 || r.st === 410) && !neuf) { if (tout) throw DOUTE; neuf = true; rate = de = 0; lien = await ouvrir(); continue; }
@@ -366,15 +366,16 @@
     return mieux;
   }
   /* Envoi par morceaux (protocole tus). Une coupure reprend la ou elle en etait. */
+  const insiste = async (faire, muet) => { for (let n = 0; ;) try { return await faire(); } catch (e) { if (e !== muet || (n = document.hidden ? 1 : n + 1) > 3) throw e; await pause(1500 * n); } };
   async function envoyer(f, avance, encore) {
-    const { org } = await comptes(), t64 = x => btoa(String.fromCharCode(...new TextEncoder().encode(x))), HOTE = 'https://uploads.buffer.com';
+    const { org } = await insiste(() => comptes(), PANNE), t64 = x => btoa(String.fromCharCode(...new TextEncoder().encode(x))), HOTE = 'https://uploads.buffer.com';
     const go = async (chemin, o, rate) => {
       const a = await acces(P, rate), r = await relais('/envoi' + chemin, { ...o, headers: { 'tus-resumable': '1.0.0', ...o.headers, authorization: 'Bearer ' + a } });
       if (r.status === 401) { perdu(rate); return go(chemin, o, a); }
       if (r.status >= 500 || r.status === 429) throw PANNE; return r;
     };
     const refus = async r => { const t = await r.text().catch(() => ''); let m = t; try { const j = JSON.parse(t); m = j.error || j.message || t; } catch {} return { stop: 1, message: r.status === 413 ? 'fichier trop lourd, 1 Go maximum' : r.status === 415 ? 'ce format de vidéo est refusé, choisis un MP4 ou un MOV' : r.status === 403 && /scope/.test(t) ? "l'autorisation d'envoyer des vidéos manque : déconnecte puis reconnecte « Publication » dans Comptes" : "l'envoi a été refusé (" + r.status + (m ? ' : ' + String(m).slice(0, 160) : '') + ')' }; };
-    const d = await go('/uploads', { method: 'POST', headers: { 'upload-length': String(f.size), 'upload-metadata': `filename ${t64('video.' + f.name.split('.').pop().toLowerCase())},organizationId ${t64(org)}` } });
+    const d = await insiste(() => go('/uploads', { method: 'POST', headers: { 'upload-length': String(f.size), 'upload-metadata': `filename ${t64('video.' + f.name.split('.').pop().toLowerCase())},organizationId ${t64(org)}` } }), PANNE);
     if (d.status !== 201 || !d.headers.get('location')) throw await refus(d);
     const lien = new URL(d.headers.get('location'), HOTE + '/uploads'); if (lien.origin !== HOTE) throw { message: "l'adresse d'envoi est inattendue" };
     const ici = lien.pathname + lien.search, M = f.size > 4e7 ? 8388608 : 5242880;
@@ -389,8 +390,8 @@
       } catch (e) {
         if (e?.stop || e?.code) throw e;
         if (e?.neuf && !encore) return envoyer(f, avance, 1);
-        if (e?.neuf || ++rate > 5) throw { message: "l'envoi a été coupé. Vérifie ta connexion et recommence" };
-        await pause(1500 * rate);
+        if (e?.neuf || (rate = document.hidden ? 1 : rate + 1) > 5) throw { message: "l'envoi a été coupé. Vérifie ta connexion et recommence" };
+        await pause(1500 * Math.min(rate, 6));
       }
     }
   }
