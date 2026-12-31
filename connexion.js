@@ -318,6 +318,15 @@
     const { etat } = await relais('/youtube?v=' + id).then(r => r.ok ? r.json() : {}).catch(() => ({}));
     return etat === 'public' ? { id: 'yt-' + id, status: 'sent', url: 'https://www.youtube.com/shorts/' + id, why: '' } : etat === 'absent' ? absent : etat === 'prive' ? { id: 'yt-' + id, status: 'scheduled', url: '', why: '', prive: true } : null;
   }
+  /* Changer l'heure de sortie. Les autres reglages sont renvoyes tels quels : YouTube remet a zero ceux qu'on oublie. */
+  async function ytDeplacer(id, at) {
+    const v = await ytLire(id); if (!v) throw { message: 'la vidéo n’est plus sur la chaîne' }; if (v.status.privacyStatus !== 'private') throw { message: 'elle est déjà publiée' };
+    const { embeddable, license, publicStatsViewable, selfDeclaredMadeForKids } = v.status, bon = s => s?.privacyStatus === 'private' && Math.abs(new Date(s.publishAt) - at) < 6e4;
+    let s;
+    try { s = (await yt('/youtube/v3/videos?part=status', { methode: 'PUT', corps: { id, status: { privacyStatus: 'private', publishAt: new Date(at).toISOString(), embeddable, license, publicStatsViewable, selfDeclaredMadeForKids } } }))?.status; }
+    catch (e) { if (e !== YTMUET) throw e; await pause(2500); }
+    if (!bon(s) && !bon((await ytLire(id))?.status)) throw { message: 'la nouvelle heure n’a pas été confirmée, réessaie' };
+  }
   async function ytAnnuler(id) {
     const v = await ytLire(id); if (!v) return; if (v.status.privacyStatus === 'public') throw { message: 'elle est déjà publiée, supprime-la dans YouTube Studio' };
     const { embeddable, license, publicStatsViewable, selfDeclaredMadeForKids } = v.status, r = await yt('/youtube/v3/videos?part=status', { methode: 'PUT', corps: { id, status: { privacyStatus: 'private', embeddable, license, publicStatsViewable, selfDeclaredMadeForKids } } });
@@ -410,6 +419,16 @@
       noms = noms.filter(k => k !== 'youtube'); if (!noms.length) return {}; const T = await comptes(), l = noms.map(k => T[k]).filter(Boolean), o = {}; if (!l.length) return o;
       try { const { dailyPostingLimits: d } = await gql('query($i:DailyPostingLimitsInput!){dailyPostingLimits(input:$i){channelId isAtLimit limit}}', { i: { channelIds: l.map(c => c.id), date: new Date(at).toISOString() } }); for (const k of noms) { const x = d.find(x => x.channelId === T[k]?.id); if (x) o[k] = { limite: x.limit, plein: x.isAtLimit }; } } catch (e) { if (e?.code) throw e; }
       return o;
+    },
+    /* Changer l'heure sans renvoyer la video. Le service peut repondre « ok » sans rien bouger : on relit toujours l'heure obtenue. */
+    async deplacer(id, at) {
+      if (id.startsWith('yt-')) return ytDeplacer(id.slice(3), at);
+      let pb = '';
+      try { const { editPost: r } = await gql('mutation($i:EditPostInput!){editPost(input:$i){__typename ...on PostActionSuccess{post{id}}...on MutationError{message}}}', { i: { id, mode: 'customScheduled', dueAt: new Date(at).toISOString() } }); if (!r?.post?.id) pb = r?.message || 'demande refusée'; }
+      catch (e) { if (e !== PANNE) throw e; await pause(2500); }
+      const { post: p } = await gql('query($i:PostInput!){post(input:$i){id status dueAt}}', { i: { id } });
+      if (p?.status === 'scheduled' && Math.abs(new Date(p.dueAt) - at) < 6e4) return;
+      throw { message: p?.status === 'sent' || p?.status === 'sending' ? 'elle est déjà partie' : pb || 'l’heure n’a pas bougé, réessaie' };
     },
     async annuler(id) { if (id.startsWith('yt-')) return ytAnnuler(id.slice(3)); const { deletePost: r } = await gql('mutation($i:DeletePostInput!){deletePost(input:$i){...on DeletePostSuccess{id}...on MutationError{message}}}', { i: { id } }); if (!r?.id) throw { message: r?.message || 'annulation non confirmée' }; },
     async etat(id) { if (id.startsWith('yt-')) return ytEtat(id.slice(3)); return voir((await gql('query($i:PostInput!){post(input:$i){id status externalLink error{message}}}', { i: { id } })).post); }
