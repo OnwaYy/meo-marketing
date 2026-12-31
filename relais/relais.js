@@ -63,13 +63,21 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url), chemin = url.pathname;
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (chemin === '/') return rep(200, { relais: 'MEO Studio', etat: 'ok', version: 4, ia: !!env?.AI });
+    if (chemin === '/') return rep(200, { relais: 'MEO Studio', etat: 'ok', version: 5, ia: !!env?.AI });
     if (req.headers.get('origin') !== SITE) return rep(403, { erreur: 'origine' });
     try {
       if (chemin === '/roblox') return rep(200, await roblox());
       if (!await membre(req.headers.get('x-equipe-token'))) return rep(403, { erreur: 'equipe' });
 
       if (chemin === '/ia' && req.method === 'POST') return await ia(req, env);
+
+      /* Une vidéo YouTube est-elle sortie ? Question publique, sans compte ni quota : 200 = visible par tout le monde. */
+      if (chemin === '/youtube') {
+        const v = url.searchParams.get('v') || '';
+        if (!/^[\w-]{11}$/.test(v)) return rep(403, { erreur: 'adresse' });
+        const { status } = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + v));
+        return rep(200, { etat: status === 200 ? 'public' : status === 401 || status === 403 ? 'prive' : status === 400 || status === 404 ? 'absent' : 'inconnu', code: status });
+      }
 
       /* Miniature d'une vidéo du studio : TikTok et Instagram interdisent aux autres sites d'afficher leurs images. */
       if (chemin === '/image') {

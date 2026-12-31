@@ -310,6 +310,14 @@
   const YTKO = { codec: 'format vidéo refusé', conversion: 'conversion impossible', invalidFile: 'fichier illisible', emptyFile: 'fichier vide', tooSmall: 'fichier trop petit', uploadAborted: 'envoi interrompu', copyright: 'droits d’auteur', duplicate: 'vidéo déjà présente sur la chaîne', inappropriate: 'contenu refusé', length: 'vidéo trop longue', termsOfUse: 'règles de YouTube' };
   const ytVoir = v => { const s = v.status || {}, o = (status, why) => ({ id: 'yt-' + v.id, status, url: status === 'sent' ? 'https://www.youtube.com/shorts/' + v.id : '', why: why || '' }); return s.uploadStatus === 'failed' || s.uploadStatus === 'rejected' ? o('error', 'YouTube a refusé la vidéo : ' + (YTKO[s.failureReason || s.rejectionReason] || s.failureReason || s.rejectionReason || 'raison inconnue') + '.') : s.privacyStatus === 'public' ? o('sent') : s.publishAt ? o('scheduled') : o('draft', 'La vidéo est sur la chaîne, mais en privé et sans heure de sortie. Programme-la dans YouTube Studio.'); };
   const ytLire = async id => (await yt('/youtube/v3/videos?part=status&id=' + encodeURIComponent(id))).items?.[0];
+  /* Relire l'etat, sans jamais ouvrir la fenetre de Google. Sans acces, on demande a YouTube si tout le monde voit la video :
+     c'est public, gratuit et sans quota. Rend null si on ne sait pas. */
+  async function ytEtat(id) {
+    const absent = { id: 'yt-' + id, status: 'error', url: '', why: 'La vidéo n’est plus sur la chaîne.' };
+    if (ytValable()) try { const v = await ytLire(id); return v ? ytVoir(v) : absent; } catch { /* on continue sans acces */ }
+    const { etat } = await relais('/youtube?v=' + id).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+    return etat === 'public' ? { id: 'yt-' + id, status: 'sent', url: 'https://www.youtube.com/shorts/' + id, why: '' } : etat === 'absent' ? absent : etat === 'prive' ? { id: 'yt-' + id, status: 'scheduled', url: '', why: '', prive: true } : null;
+  }
   async function ytAnnuler(id) {
     const v = await ytLire(id); if (!v) return; if (v.status.privacyStatus === 'public') throw { message: 'elle est déjà publiée, supprime-la dans YouTube Studio' };
     const { embeddable, license, publicStatsViewable, selfDeclaredMadeForKids } = v.status, r = await yt('/youtube/v3/videos?part=status', { methode: 'PUT', corps: { id, status: { privacyStatus: 'private', embeddable, license, publicStatsViewable, selfDeclaredMadeForKids } } });
@@ -404,7 +412,7 @@
       return o;
     },
     async annuler(id) { if (id.startsWith('yt-')) return ytAnnuler(id.slice(3)); const { deletePost: r } = await gql('mutation($i:DeletePostInput!){deletePost(input:$i){...on DeletePostSuccess{id}...on MutationError{message}}}', { i: { id } }); if (!r?.id) throw { message: r?.message || 'annulation non confirmée' }; },
-    async etat(id) { if (id.startsWith('yt-')) { const v = await ytLire(id.slice(3)); return v ? ytVoir(v) : { id, status: 'error', url: '', why: 'La vidéo n’est plus sur la chaîne.' }; } return voir((await gql('query($i:PostInput!){post(input:$i){id status externalLink error{message}}}', { i: { id } })).post); }
+    async etat(id) { if (id.startsWith('yt-')) return ytEtat(id.slice(3)); return voir((await gql('query($i:PostInput!){post(input:$i){id status externalLink error{message}}}', { i: { id } })).post); }
   };
 
   /* IA : modele gratuit de Cloudflare, par le relais (liaison « AI » du serveur). Aucune cle, reservee a l'equipe, quota par jour. */
