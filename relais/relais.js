@@ -41,15 +41,34 @@ async function roblox() {
   return RB;
 }
 
+/* IA gratuite de Cloudflare (liaison « AI » du serveur). Quota du jour dépassé : elle s'arrête jusqu'au lendemain, rien n'est facturé. */
+const MODELES = [['@cf/google/gemma-4-26b-a4b-it', { max_completion_tokens: 3000, chat_template_kwargs: { enable_thinking: false } }], ['@cf/mistralai/mistral-small-3.1-24b-instruct', { max_tokens: 3000 }]];
+async function ia(req, env) {
+  if (!env?.AI) return rep(503, { erreur: 'ia_absente' });
+  if ((+req.headers.get('content-length') || 0) > 4e6) return rep(413, { erreur: 'trop_gros' });
+  const d = await req.json(), texte = String(d.prompt || '').slice(0, 60000), images = (Array.isArray(d.images) ? d.images : []).slice(0, 5).filter(x => typeof x === 'string' && x.startsWith('data:image/'));
+  const messages = [{ role: 'user', content: images.length ? [...images.map(url => ({ type: 'image_url', image_url: { url } })), { type: 'text', text: texte }] : texte }];
+  let pb = '';
+  for (const [modele, options] of MODELES) {
+    try {
+      const r = await env.AI.run(modele, { messages, ...options }), c = r?.choices?.[0], t = c?.message?.content ?? r?.response;
+      if (t) return rep(200, { texte: typeof t === 'string' ? t : JSON.stringify(t), coupe: c?.finish_reason === 'length' });
+    } catch (e) { pb = String(e?.message || e); if (/3036|daily free/i.test(pb)) return rep(429, { erreur: 'quota' }); }
+  }
+  return rep(503, { erreur: 'ia', detail: pb.slice(0, 160) });
+}
+
 export default {
-  async fetch(req) {
+  async fetch(req, env) {
     const url = new URL(req.url), chemin = url.pathname;
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (chemin === '/') return rep(200, { relais: 'MEO Studio', etat: 'ok', version: 2 });
+    if (chemin === '/') return rep(200, { relais: 'MEO Studio', etat: 'ok', version: 3, ia: !!env?.AI });
     if (req.headers.get('origin') !== SITE) return rep(403, { erreur: 'origine' });
     try {
       if (chemin === '/roblox') return rep(200, await roblox());
       if (!await membre(req.headers.get('x-equipe-token'))) return rep(403, { erreur: 'equipe' });
+
+      if (chemin === '/ia' && req.method === 'POST') return await ia(req, env);
 
       /* Envoi d'une vidéo, par morceaux, vers le service de publication : /envoi/uploads... */
       if (chemin.startsWith('/envoi/')) {

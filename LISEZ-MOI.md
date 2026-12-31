@@ -44,6 +44,7 @@ GitHub coupe ces robots après 60 jours sans mise à jour du dépôt : il suffit
 Onglet **Comptes** du site, partie **Connexions** : chacun clique sur « Connecter », une fois par appareil. Les accès restent dans son navigateur.
 - **Publication** : TikTok et Instagram partent tout seuls. YouTube part toujours en Short (vidéo verticale, 3 minutes maximum), mais l'offre gratuite du service peut suspendre YouTube : le site le dit avant de programmer.
 - **Statistiques** : chiffres des 3 réseaux.
+- **IA** : l'analyse des vidéos, les idées et le bilan utilisent l'IA gratuite de Cloudflare (liaison « AI » du serveur), sans clé et sans Supabase. Quota du jour dépassé : elle s'arrête jusqu'au lendemain, rien n'est facturé.
 
 `relais/relais.js` ne se publie pas avec `publier.ps1` : après une modification, il faut coller son contenu dans Cloudflare (Workers, `noisy-resonance-5aaf`, « Edit code ») et cliquer sur « Deploy ».
 

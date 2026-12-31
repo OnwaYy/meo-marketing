@@ -8,6 +8,7 @@
 - Design : style Apple. Le bleu sert aux actions, le dégradé MEO au logo et à ce que fait Claude. Contraste 4,5:1 minimum, clair et sombre.
 - Statistiques et publication passent par le relais Cloudflare (`relais/relais.js`, sans clé, réservé à l'équipe) avec OAuth PKCE ; les accès restent dans le navigateur. L'identifiant `id` de `SVC.Buffer` est public. Ne jamais afficher le nom du service de publication à l'écran.
 - Une modification de `relais/relais.js` doit être collée à la main dans Cloudflare : le dire à l'utilisateur, et augmenter `version` dans la réponse de `/`.
-- Pas encore branchés : mails et IA.
+- IA (`sample` dans `connexion.js`, route `/ia` du relais) : Workers AI, modèle Gemma, réservée à l'équipe. À l'écran, dire « l'IA », pas « Claude ». Garder peu d'images et un appel par action.
+- Pas encore branchés : mails.
 - Ne pas modifier `version.txt` ni les numéros `?v=` : `publier.ps1` s'en charge.
 - À la fin d'un changement, donner la ligne à coller : `powershell -ExecutionPolicy Bypass -File .\publier.ps1 "..."`

@@ -316,6 +316,26 @@
     async etat(id) { return voir((await gql('query($i:PostInput!){post(input:$i){id status externalLink error{message}}}', { i: { id } })).post); }
   };
 
+  /* IA : modele gratuit de Cloudflare, par le relais (liaison « AI » du serveur). Aucune cle, reservee a l'equipe, quota par jour. */
+  async function reduire(b, cote) {
+    const i = await createImageBitmap(b), z = Math.min(1, cote / Math.max(i.width, i.height)), c = document.createElement('canvas');
+    c.width = Math.round(i.width * z); c.height = Math.round(i.height * z); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); i.close();
+    return c.toDataURL('image/jpeg', .75);
+  }
+  async function sample(prompt, o = {}) {
+    const l = (o.images || []).slice(0, 5), images = await Promise.all(l.map(b => reduire(b, l.length > 1 ? 640 : 1400)));
+    const r = await relais('/ia', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, images }) }), j = await r.json().catch(() => ({}));
+    if (r.status === 429) throw { code: 'rate_limited', reason: j.erreur === 'quota' ? 'usage_limit' : '' };
+    if (!r.ok) throw { code: j.erreur === 'ia_absente' ? 'sampling_disabled' : 'ia_' + r.status, message: j.detail || '' };
+    if (!j.texte) throw { code: 'empty_completion' };
+    o.onText?.({ text: j.texte }); return { text: j.texte, truncated: !!j.coupe };
+  }
+  sample.limits = async () => ({ images: { maxCount: 5 } });
+  sample.json = async (prompt, o) => {
+    const { text } = await sample(prompt, o), a = text.search(/[\[{]/), z = Math.max(text.lastIndexOf('}'), text.lastIndexOf(']'));
+    try { return JSON.parse(text.slice(a, z + 1)); } catch { throw { code: 'invalid_json' }; }
+  };
+
   /* Chiffres Roblox : en direct par le relais (une minute), et l'historique dans le fichier public du robot GitHub
      (robot/roblox.mjs). Aucune requete Supabase. Si le relais manque, le fichier suffit. */
   const DEPOT = 'OnwaYy/meo-marketing'; let hist = null, histT = 0;
@@ -342,6 +362,6 @@
   }
   maj(); setInterval(maj, 300000); document.addEventListener('visibilitychange', () => { if (!document.hidden) maj(); });
 
-  const espaces = { db, assets, mcp, roblox, services, publier: RELAIS ? publier : null, sample: null, desktop: null };
+  const espaces = { db, assets, mcp, roblox, services, publier: RELAIS ? publier : null, sample: RELAIS ? sample : null, desktop: null };
   window.claude = { use: async n => { await connecte; return espaces[n] ?? null; } };
 })();
