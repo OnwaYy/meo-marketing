@@ -2,6 +2,12 @@
    La cle ci-dessous est la cle PUBLIQUE : elle ne donne acces a rien sans compte de l'equipe. */
 (() => {
   const URL_SB = 'https://hyckjouwpdyuxgozudsz.supabase.co', CLE = 'sb_publishable_E9M3NpccNDb1n4dMFHQMyg_8rTmrG9Z';
+  /* Retour d'un service apres « Connecter » : on range le code et on nettoie l'adresse avant toute autre chose. */
+  let retour = null;
+  { const q = new URLSearchParams(location.search); if (q.get('state') && (q.get('code') || q.get('error'))) {
+      let d = null; try { d = JSON.parse(localStorage.getItem('meo-relier')); localStorage.removeItem('meo-relier'); } catch {}
+      if (d && d.etat === q.get('state') && Date.now() - d.t < 18e5) retour = { ...d, code: q.get('code'), refus: q.get('error'), iss: q.get('iss') };
+      history.replaceState(null, '', location.pathname + (d?.h || '#comptes')); } }
   const sb = supabase.createClient(URL_SB, CLE), $ = i => document.getElementById(i);
 
   /* Images : celles d'origine sont dans le dossier images/, les nouvelles (s-...) dans Supabase. */
@@ -53,7 +59,7 @@
     for (const f of document.querySelectorAll('.foot')) if (!f.firstChild) {
       const p = document.createElement('p'), b = document.createElement('button');
       p.textContent = 'Connecté : ' + moi; b.className = 'q'; b.type = 'button'; b.textContent = 'Se déconnecter';
-      b.onclick = () => sb.auth.signOut({ scope: 'local' }); f.append(p, b);
+      b.onclick = () => { for (const n in SVC) localStorage.removeItem('meo-svc-' + n); sb.auth.signOut({ scope: 'local' }); }; f.append(p, b);
     }
     entrer();
   }
@@ -141,17 +147,117 @@
     },
     async delete(id) { if (String(id).startsWith('s-')) await sb.storage.from('images').remove([id]); }
   };
-  /* Chiffres Roblox (joueurs, visites, favoris, votes, badges, membres) : fichier public ecrit par le robot GitHub, voir
-     robot/roblox.mjs. Aucune requete Supabase. L'API de GitHub est plus fraiche mais limitee : si elle refuse, l'autre adresse. */
-  const DEPOT = 'OnwaYy/meo-marketing';
-  const roblox = { async lire() {
-    for (const [u, headers] of [[`https://api.github.com/repos/${DEPOT}/contents/roblox.json?ref=donnees`, { accept: 'application/vnd.github.raw+json' }], [`https://raw.githubusercontent.com/${DEPOT}/donnees/roblox.json`, {}]])
-      try { const r = await fetch(u, { headers, signal: AbortSignal.timeout(10000) }); if (r.ok) return await r.json(); } catch {}
-    return null;
+  /* ---------- services ---------- */
+  /* Statistiques, publication et TikTok refusent de parler directement a un site : tout passe par le relais (relais/relais.js,
+     installe sur Cloudflare, sans aucune cle). Chacun se connecte avec un bouton ; les acces restent dans son navigateur. */
+  const RELAIS = 'https://noisy-resonance-5aaf.meostudiooff.workers.dev', ICI = 'https://onwayy.github.io/meo-marketing/';
+  const SVC = {
+    vidIQ: { titre: 'Publication', detail: 'Envoie et programme les vidéos sur Instagram et YouTube.', r: 'vidiq', ch: '/mcp', res: 'https://mcp.vidiq.com/mcp', iss: 'https://mcp.vidiq.com/mcp', auth: 'https://mcp.vidiq.com/mcp/authorize', jeton: ['vidiq', '/mcp/token'], inscr: ['vidiq', '/mcp/register'], scope: 'api' },
+    Buffer: { titre: 'Publication TikTok', detail: 'Programme les vidéos TikTok visibles par tout le monde.', r: 'tiktok', ch: '/mcp', res: 'https://mcp.buffer.com/mcp', iss: 'https://auth.buffer.com', auth: 'https://auth.buffer.com/auth', jeton: ['tiktokauth', '/token'], inscr: ['tiktokauth', '/reg'], scope: 'account:read posts:read posts:write assets:read assets:write offline_access', plus: { prompt: 'consent' } },
+    'Windsor.ai': { titre: 'Statistiques', detail: 'Lit les chiffres de TikTok, Instagram et YouTube.', r: 'windsor', ch: '/', res: 'https://mcp.windsor.ai/', iss: 'https://mcp.windsor.ai/', auth: 'https://mcp.windsor.ai/authorize', jeton: ['windsor', '/token'], inscr: ['windsor', '/register'], scope: 'offline_access' }
+  };
+  const acc = n => { try { return JSON.parse(localStorage.getItem('meo-svc-' + n)) || {}; } catch { return {}; } }, ranger = (n, v) => { localStorage.setItem('meo-svc-' + n, JSON.stringify(v)); dispatchEvent(new Event('meo-services')); };
+  const b64 = o => btoa(String.fromCharCode(...new Uint8Array(o))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), hasard = n => b64(crypto.getRandomValues(new Uint8Array(n)));
+  const pause = ms => new Promise(y => setTimeout(y, ms)), PANNE = { message: 'le serveur du site ne répond pas, réessaie dans un instant' };
+  async function relais(adresse, o = {}) {
+    if (!RELAIS) throw { code: 'server_not_connected' };
+    const { data } = await sb.auth.getSession(); let r;
+    try { r = await fetch(RELAIS + adresse, { ...o, headers: { ...o.headers, 'x-equipe-token': data.session?.access_token || '' } }); } catch { throw PANNE; }
+    if (r.status === 502) throw PANNE;
+    if (r.status === 403 && /"erreur":"(equipe|origine)"/.test(await r.clone().text())) throw { message: 'ta session a expiré, déconnecte-toi puis reconnecte-toi' };
+    return r;
+  }
+  const versJeton = async (n, d) => { const s = SVC[n], r = await relais('/r/' + s.jeton.join(''), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ client_id: acc(n).id, resource: s.res, ...d }).toString() }); return [r.status, await r.json().catch(() => ({}))]; };
+  const gagner = (n, j) => ranger(n, { ...acc(n), a: j.access_token, r: j.refresh_token || acc(n).r, e: Date.now() + (j.expires_in || 3600) * 1000 });
+  async function relier(n) {
+    const s = SVC[n]; let g = acc(n);
+    if (!g.id) {
+      const r = await relais('/r/' + s.inscr.join(''), { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ client_name: 'MEO Studio Marketing', redirect_uris: [ICI], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', scope: s.scope }) }), j = await r.json().catch(() => ({}));
+      if (!j.client_id) throw { message: 'le service a refusé la connexion' + (j.error_description ? ' : ' + String(j.error_description).slice(0, 120) : '') };
+      ranger(n, g = { id: j.client_id });
+    }
+    const v = hasard(48), etat = hasard(18);
+    localStorage.setItem('meo-relier', JSON.stringify({ n, v, etat, t: Date.now(), h: location.hash }));
+    location.href = s.auth + '?' + new URLSearchParams({ response_type: 'code', client_id: g.id, redirect_uri: ICI, scope: s.scope, state: etat, code_challenge: b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))), code_challenge_method: 'S256', resource: s.res, ...s.plus });
+  }
+  const revenu = (async () => {
+    if (!retour) return null; await connecte; const { n, v, code, refus, iss } = retour, s = SVC[n];
+    if (!s) return null; if (refus || !code) return { n, erreur: 'connexion annulée' };
+    if (iss && iss !== s.iss) return { n, erreur: 'réponse inattendue du service' };
+    try { const [st, j] = await versJeton(n, { grant_type: 'authorization_code', code, redirect_uri: ICI, code_verifier: v }); if (!j.access_token) { ranger(n, {}); return { n, erreur: 'connexion refusée (' + (j.error || st) + ')' }; } gagner(n, j); return { n }; } catch (e) { return { n, erreur: e?.message || 'connexion impossible' }; }
+  })();
+  /* Un acces dure environ une heure. Le renouvellement ne sert qu'une fois : un seul onglet a la fois le fait. */
+  const seul = (n, f) => navigator.locks ? navigator.locks.request('meo-' + n, f) : f();
+  async function acces(n, rate) {
+    const g = acc(n); if (!g.a) throw { code: 'server_not_connected' };
+    if (g.a !== rate && g.e > Date.now() + 6e4) return g.a;
+    return seul(n, async () => {
+      const h = acc(n); if (h.a && h.a !== g.a) return h.a;
+      if (!h.r) { ranger(n, { id: h.id }); throw { code: 'needs_reauth' }; }
+      const [st, j] = await versJeton(n, { grant_type: 'refresh_token', refresh_token: h.r });
+      if (!j.access_token) { if (st >= 500 || st === 429) throw PANNE; ranger(n, { id: h.id }); throw { code: 'needs_reauth' }; }
+      gagner(n, j); return j.access_token;
+    });
+  }
+  /* Langage commun aux trois services (MCP) : une session, puis des outils. */
+  const ses = {}; let num = 0;
+  async function dire(n, method, params, o = {}) {
+    const s = SVC[n], a = await acces(n, o.rate), q = ses[n] || {}, id = o.avis ? undefined : ++num;
+    const r = await relais('/r/' + s.r + s.ch, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + a, ...(q.id ? { 'mcp-session-id': q.id } : {}), ...(q.v ? { 'mcp-protocol-version': q.v } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
+    if (r.status === 401) { if (o.rate) { ranger(n, { id: acc(n).id }); throw { code: 'needs_reauth' }; } return dire(n, method, params, { ...o, rate: a }); }
+    if (r.status === 404 && q.id && !o.neuf) { delete ses[n]; await session(n); return dire(n, method, params, { ...o, neuf: 1 }); }
+    if (o.avis) return null;
+    const t = await r.text(); let m = null;
+    if (/event-stream/.test(r.headers.get('content-type') || '')) { for (const b of t.split(/\r?\n\r?\n/)) { const d = b.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('\n'); if (d) try { const j = JSON.parse(d); if (j.id === id) m = j; } catch {} } }
+    else try { m = JSON.parse(t); } catch {}
+    if (!m || m.error || !('result' in m)) throw { code: r.status === 429 ? 'rate_limited' : 'rpc', message: String(m?.error?.message || (r.status === 429 ? 'trop de demandes, réessaie dans quelques minutes' : 'pas de réponse (' + r.status + ')')).slice(0, 220) };
+    if (method === 'initialize') ses[n] = { ...ses[n], id: r.headers.get('mcp-session-id') || '', v: m.result.protocolVersion };
+    return m.result;
+  }
+  const debut = {}, session = n => ses[n] ? null : debut[n] ??= (async () => { try { await dire(n, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'MEO Studio Marketing', version: '1' } }); await dire(n, 'notifications/initialized', undefined, { avis: 1 }).catch(() => {}); } finally { delete debut[n]; } })();
+  const mcp = {
+    describeTool: async () => ({}),
+    async callTool(n, outil, args = {}) {
+      if (!RELAIS || !SVC[n] || !acc(n).a) throw { code: 'server_not_connected' };
+      await session(n);
+      const r = await dire(n, 'tools/call', { name: outil, arguments: args }), textes = (r.content || []).filter(c => c.type === 'text').map(c => c.text), js = t => { try { return JSON.parse(t); } catch { return undefined; } };
+      if (r.isError) throw { code: 'tool_error', message: String(js(textes[0])?.message || textes[0] || 'demande refusée').slice(0, 300) };
+      let payload = r.structuredContent; if (payload && Object.keys(payload).length === 1 && 'result' in payload) payload = payload.result;
+      if (typeof payload === 'string') payload = js(payload) ?? payload;
+      if (payload == null) payload = textes.map(js).find(x => x !== undefined) ?? textes.join('\n');
+      return { content: r.content || [], payload };
+    }
+  };
+  const services = { pret: !!RELAIS, liste: () => Object.entries(SVC).map(([n, s]) => ({ n, titre: s.titre, detail: s.detail, relie: !!acc(n).a })), relier, oublier(n) { delete ses[n]; ranger(n, { id: acc(n).id }); }, revenu };
+
+  /* Envoi d'une video par morceaux, a travers le relais. Une coupure reprend la ou elle en etait. */
+  const envoi = { async envoyer(u, f, type, avance) {
+    const go = async (cible, o) => { const r = await relais('/envoi?u=' + encodeURIComponent(cible), o), j = await r.json().catch(() => null); if (!r.ok || !j) throw PANNE; return j; };
+    const d = await go(u, { method: 'POST', headers: { 'x-goog-resumable': 'start', 'x-upload-content-type': type, 'x-upload-content-length': String(f.size) } });
+    if (!d.location) throw { message: "le début de l'envoi a été refusé (" + d.statut + ')' };
+    const M = f.size > 4e7 ? 8388608 : 2097152, suite = r => r.range ? +r.range.split('-').pop() + 1 : 0;
+    for (let o = 0, rate = 0; ;) {
+      try {
+        const fin = Math.min(o + M, f.size), r = rate ? await go(d.location, { method: 'PUT', headers: { 'content-range': 'bytes */' + f.size } }) : await go(d.location, { method: 'PUT', headers: { 'content-type': type, 'content-range': `bytes ${o}-${fin - 1}/${f.size}` }, body: f.slice(o, fin) });
+        if (r.statut === 200 || r.statut === 201) { avance(1); return; }
+        if (r.statut !== 308) throw { stop: r.statut >= 400 && r.statut < 500 && r.statut !== 408 && r.statut !== 429, message: "l'envoi a été refusé (" + r.statut + ')' };
+        o = suite(r); rate = 0; avance(o / f.size);
+      } catch (e) { if (e.stop || ++rate > 5) throw e.stop ? e : { message: "l'envoi a été coupé. Vérifie ta connexion et recommence" }; await pause(1500 * rate); }
+    }
   } };
-  /* PAS ENCORE BRANCHE : statistiques (Windsor), publication (vidIQ, Buffer), mails (Gmail), IA. A faire passer par des
-     fonctions serveur Supabase qui gardent les cles. Voir DOCUMENTATION.md, partie 5. */
-  const mcp = { describeTool: async () => ({}), callTool: async () => { throw { code: 'server_not_connected' }; } };
+
+  /* Chiffres Roblox : en direct par le relais (une minute), et l'historique dans le fichier public du robot GitHub
+     (robot/roblox.mjs). Aucune requete Supabase. Si le relais manque, le fichier suffit. */
+  const DEPOT = 'OnwaYy/meo-marketing'; let hist = null, histT = 0;
+  const roblox = { rythme: RELAIS ? 6e4 : 18e4, async lire() {
+    if (Date.now() - histT > (RELAIS ? 6e5 : 0)) for (const [u, headers] of [[`https://api.github.com/repos/${DEPOT}/contents/roblox.json?ref=donnees`, { accept: 'application/vnd.github.raw+json' }], [`https://raw.githubusercontent.com/${DEPOT}/donnees/roblox.json`, {}]])
+      try { const r = await fetch(u, { headers, signal: AbortSignal.timeout(10000) }); if (r.ok) { hist = await r.json(); histT = Date.now(); break; } } catch {}
+    if (!RELAIS) return hist;
+    try {
+      const r = await fetch(RELAIS + '/roblox', { signal: AbortSignal.timeout(15000) }), d = r.ok ? await r.json() : null; if (!d?.jeux || !(d.at > (hist?.at || 0))) return hist;
+      return { ...hist, at: d.at, membres: { ...hist?.membres, ...d.membres }, jeux: { ...hist?.jeux, ...Object.fromEntries(Object.entries(d.jeux).map(([k, v]) => [k, { ...hist?.jeux?.[k], ...v }])) }, proches: { ...hist?.proches, ...d.proches } };
+    } catch { return hist; }
+  } };
   /* Mise a jour : publier.ps1 augmente version.txt ; les apps ouvertes proposent alors de se recharger. */
   const V = document.querySelector('meta[name=version]').content;
   async function maj() {
@@ -166,6 +272,6 @@
   }
   maj(); setInterval(maj, 300000); document.addEventListener('visibilitychange', () => { if (!document.hidden) maj(); });
 
-  const espaces = { db, assets, mcp, roblox, sample: null, desktop: null };
+  const espaces = { db, assets, mcp, roblox, services, envoi: RELAIS ? envoi : null, sample: null, desktop: null };
   window.claude = { use: async n => { await connecte; return espaces[n] ?? null; } };
 })();
