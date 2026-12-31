@@ -42,8 +42,9 @@ GitHub coupe ces robots après 60 jours sans mise à jour du dépôt : il suffit
 
 ## Publier des vidéos et lire les statistiques
 Onglet **Comptes** du site, partie **Connexions** : chacun clique sur « Connecter », une fois par appareil. Les accès restent dans son navigateur.
-- **Publication** : TikTok et Instagram partent tout seuls. YouTube part toujours en Short (vidéo verticale, 3 minutes maximum), mais l'offre gratuite du service peut suspendre YouTube : le site le dit avant de programmer.
-- **Statistiques** : chiffres des 3 réseaux.
+- **Publication** : TikTok et Instagram partent tout seuls.
+- **YouTube** : le site envoie la vidéo directement sur la chaîne, en privé, et YouTube la publie lui-même à l'heure prévue. Gratuit, 100 vidéos par jour. Toujours en Short (vidéo verticale, 3 minutes maximum). Google redemande un clic environ une fois par heure d'utilisation. Seuls les comptes Google ajoutés dans le projet Google Cloud « MEO Studio Marketing » (Google Auth Platform, « Audience », « Utilisateurs tests ») peuvent se connecter.
+- **Statistiques** : chiffres des 3 réseaux. « Synchroniser » récupère aussi les images des vidéos TikTok et Instagram, une seule fois et en tout petit.
 - **IA** : l'analyse des vidéos, les idées et le bilan utilisent l'IA gratuite de Cloudflare (liaison « AI » du serveur), sans clé et sans Supabase. Quota du jour dépassé : elle s'arrête jusqu'au lendemain, rien n'est facturé.
 
 `relais/relais.js` ne se publie pas avec `publier.ps1` : après une modification, il faut coller son contenu dans Cloudflare (Workers, `noisy-resonance-5aaf`, « Edit code ») et cliquer sur « Deploy ».

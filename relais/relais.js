@@ -4,6 +4,7 @@
 const SITE = 'https://onwayy.github.io';
 const SB = 'https://hyckjouwpdyuxgozudsz.supabase.co', CLE = 'sb_publishable_E9M3NpccNDb1n4dMFHQMyg_8rTmrG9Z'; // clé publique du site
 const VERS = { windsor: 'https://mcp.windsor.ai', pub: 'https://api.buffer.com', tiktokauth: 'https://auth.buffer.com' }, FICHIERS = 'https://uploads.buffer.com';
+const IMAGES = /(^|\.)(cdninstagram\.com|fbcdn\.net|tiktokcdn(-[a-z]+)?\.com)$/; // seuls hôtes de miniatures acceptés
 const GROUPE = 514631520;
 const PROCHES = { 'Snipe For Baddies': 10780590016, 'Break and Steal a Baddie': 10775968209, 'Throw Food For Baddies': 10773616048, 'Jump To Steal Baddies': 10771288526 };
 
@@ -62,13 +63,22 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url), chemin = url.pathname;
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (chemin === '/') return rep(200, { relais: 'MEO Studio', etat: 'ok', version: 3, ia: !!env?.AI });
+    if (chemin === '/') return rep(200, { relais: 'MEO Studio', etat: 'ok', version: 4, ia: !!env?.AI });
     if (req.headers.get('origin') !== SITE) return rep(403, { erreur: 'origine' });
     try {
       if (chemin === '/roblox') return rep(200, await roblox());
       if (!await membre(req.headers.get('x-equipe-token'))) return rep(403, { erreur: 'equipe' });
 
       if (chemin === '/ia' && req.method === 'POST') return await ia(req, env);
+
+      /* Miniature d'une vidéo du studio : TikTok et Instagram interdisent aux autres sites d'afficher leurs images. */
+      if (chemin === '/image') {
+        const u = new URL(url.searchParams.get('u') || 'x:');
+        if (req.method !== 'GET' || u.protocol !== 'https:' || !IMAGES.test(u.hostname)) return rep(403, { erreur: 'adresse' });
+        const r = await fetch(u.href, { redirect: 'manual' }), type = r.headers.get('content-type') || '';
+        if (r.status !== 200 || !/^image\/(jpeg|png|webp)/.test(type)) return rep(404, { erreur: 'image' });
+        return new Response(r.body, { headers: { ...CORS, 'content-type': type, 'x-relais': '1', 'cache-control': 'no-store' } });
+      }
 
       /* Envoi d'une vidéo, par morceaux, vers le service de publication : /envoi/uploads... */
       if (chemin.startsWith('/envoi/')) {

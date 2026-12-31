@@ -145,6 +145,15 @@
       if (error) throw error;
       return { id };
     },
+    /* Miniature d'une video deja publiee : une seule copie, toute petite (environ 25 Ko), lue par le relais. null si impossible. */
+    async miniature(url) {
+      try {
+        const r = await relais('/image?u=' + encodeURIComponent(url), { signal: AbortSignal.timeout(15000) }); if (!r.ok) return null;
+        const i = await createImageBitmap(await r.blob()), z = Math.min(1, 400 / i.width), c = document.createElement('canvas');
+        c.width = Math.round(i.width * z); c.height = Math.round(i.height * z); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); i.close();
+        return (await assets.upload(await new Promise(y => c.toBlob(y, 'image/jpeg', .72)))).id;
+      } catch { return null; }
+    },
     async delete(id) { if (String(id).startsWith('s-')) await sb.storage.from('images').remove([id]); }
   };
   /* ---------- services ---------- */
@@ -153,7 +162,8 @@
   const RELAIS = 'https://noisy-resonance-5aaf.meostudiooff.workers.dev', ICI = 'https://onwayy.github.io/meo-marketing/';
   const SVC = {
     /* id : le site est declare une fois pour toutes dans les reglages du service (App Clients). Cet identifiant est public. */
-    Buffer: { titre: 'Publication', detail: 'Envoie et programme tes vidéos sur TikTok, Instagram et YouTube.', id: '9Q2_q6qFlL4jtrHOqmQ0Sv3WupyPZxnt_GDGVoz6RWj', iss: 'https://auth.buffer.com', auth: 'https://auth.buffer.com/auth', jeton: ['tiktokauth', '/token'], scope: 'account:read posts:read posts:write assets:read assets:write offline_access', plus: { prompt: 'consent' } },
+    Buffer: { titre: 'Publication', detail: 'Envoie et programme tes vidéos sur TikTok et Instagram.', id: '9Q2_q6qFlL4jtrHOqmQ0Sv3WupyPZxnt_GDGVoz6RWj', iss: 'https://auth.buffer.com', auth: 'https://auth.buffer.com/auth', jeton: ['tiktokauth', '/token'], scope: 'account:read posts:read posts:write assets:read assets:write offline_access', plus: { prompt: 'consent' } },
+    YouTube: { titre: 'YouTube', detail: 'Envoie tes Shorts sur ta chaîne, à l’heure prévue.', direct: true },
     'Windsor.ai': { titre: 'Statistiques', detail: 'Lit les chiffres de TikTok, Instagram et YouTube.', r: 'windsor', ch: '/', res: 'https://mcp.windsor.ai/', iss: 'https://mcp.windsor.ai/', auth: 'https://mcp.windsor.ai/authorize', jeton: ['windsor', '/token'], inscr: ['windsor', '/register'], scope: 'offline_access' }
   };
   const acc = n => { try { return JSON.parse(localStorage.getItem('meo-svc-' + n)) || {}; } catch { return {}; } }, ranger = (n, v) => { localStorage.setItem('meo-svc-' + n, JSON.stringify(v)); dispatchEvent(new Event('meo-services')); };
@@ -170,7 +180,7 @@
   const versJeton = async (n, d) => { const s = SVC[n], r = await relais('/r/' + s.jeton.join(''), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ client_id: s.id || acc(n).id, ...(s.res ? { resource: s.res } : {}), ...d }).toString() }); return [r.status, await r.json().catch(() => ({}))]; };
   const gagner = (n, j) => ranger(n, { ...acc(n), a: j.access_token, r: j.refresh_token || acc(n).r, e: Date.now() + (j.expires_in || 3600) * 1000 });
   async function relier(n) {
-    const s = SVC[n]; let g = s.id ? { id: s.id } : acc(n);
+    const s = SVC[n]; if (s.direct) { await ytAcces(true); return true; } let g = s.id ? { id: s.id } : acc(n);
     if (!g.id) {
       const r = await relais('/r/' + s.inscr.join(''), { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ client_name: 'MEO Studio Marketing', redirect_uris: [ICI], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', scope: s.scope }) }), j = await r.json().catch(() => ({}));
       if (!j.client_id) throw { message: 'le service a refusé la connexion' + (j.error_description ? ' : ' + String(j.error_description).slice(0, 120) : '') };
@@ -228,10 +238,80 @@
       return { content: r.content || [], payload };
     }
   };
-  const services = { pret: !!RELAIS, liste: () => Object.entries(SVC).map(([n, s]) => ({ n, titre: s.titre, detail: s.detail, relie: !!acc(n).a })), relier, oublier(n) { delete ses[n]; ranger(n, { id: acc(n).id }); }, revenu };
+  const services = { pret: !!RELAIS, liste: () => Object.entries(SVC).map(([n, s]) => ({ n, titre: s.titre, detail: s.detail, relie: !!acc(n).a })), relier, oublier(n) { const { a } = acc(n); if (SVC[n].direct && a) gis().then(g => g.revoke(a)).catch(() => {}); delete ses[n]; ranger(n, { id: acc(n).id }); }, revenu };
+
+  /* ---------- YouTube ---------- */
+  /* En direct, par l'API officielle et gratuite de Google (100 envois par jour), sans service entre les deux. La video part tout de
+     suite en prive avec son heure de sortie, et YouTube la rend publique lui-meme. La fenetre de Google donne un acces d'une heure,
+     garde dans ce navigateur : ni cle ni mot de passe. L'identifiant du site et celui de la chaine sont publics. */
+  const YT = { id: '462018588292-q78c55kos4sppaie20k2jpa19v0u74s9.apps.googleusercontent.com', chaine: 'UCzppn7WefF-eS53yJ-bp83w', droit: 'https://www.googleapis.com/auth/youtube.force-ssl', api: 'https://www.googleapis.com' };
+  const YTRELIE = { code: 'yt_relier' }, YTMUET = { message: 'YouTube ne répond pas, vérifie ta connexion internet' };
+  let gsi = null, ytf = null;
+  const gis = () => gsi ??= new Promise((y, x) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = () => y(window.google.accounts.oauth2); s.onerror = () => { gsi = null; s.remove(); x({ message: 'la fenêtre de Google ne se charge pas, désactive ton bloqueur de publicités pour ce site' }); }; document.head.append(s); });
+  /* La bibliotheque est chargee avant le clic : une fenetre ne s'ouvre que juste apres un clic. */
+  const ytPret = () => { if (RELAIS && location.origin === new URL(ICI).origin && /^#(programmer|comptes)/.test(location.hash)) gis().catch(() => {}); };
+  connecte.then(ytPret); addEventListener('hashchange', ytPret);
+  const ytFenetre = choix => ytf ??= (async () => {
+    if (location.origin !== new URL(ICI).origin) throw { message: 'YouTube se connecte seulement depuis le site en ligne' };
+    const g = await gis(), j = await new Promise((y, x) => g.initTokenClient({ client_id: YT.id, scope: YT.droit, callback: r => r.access_token ? y(r) : x({ message: r.error === 'access_denied' ? 'connexion à YouTube annulée' : 'Google a refusé la connexion (' + (r.error || 'inconnu') + ')' }), error_callback: e => x({ message: e?.type === 'popup_failed_to_open' ? 'la fenêtre de Google a été bloquée, autorise les fenêtres de ce site puis réessaie' : 'connexion à YouTube annulée' }) }).requestAccessToken({ prompt: choix ? 'select_account' : '' }));
+    if (!g.hasGrantedAllScopes(j, YT.droit)) throw { message: 'Google n’a pas donné l’autorisation YouTube, recommence et coche la case' };
+    const { items } = await yt('/youtube/v3/channels?part=snippet&mine=true', { jeton: j.access_token }), c = items?.[0];
+    if (!c) throw { message: 'ce compte Google n’a pas de chaîne YouTube' };
+    if (c.id !== YT.chaine) { g.revoke(j.access_token); throw { message: `tu as choisi la chaîne « ${c.snippet.title} ». Recommence et choisis MEO Studio` }; }
+    ranger('YouTube', { a: j.access_token, e: Date.now() + (+j.expires_in || 3600) * 1000, nom: c.snippet.title }); return j.access_token;
+  })().finally(() => { ytf = null; });
+  async function ytAcces(choix) {
+    const g = acc('YouTube'); if (!choix && g.a && g.e > Date.now() + 3e5) return g.a;
+    if (navigator.userActivation && !navigator.userActivation.isActive) throw YTRELIE;
+    return ytFenetre(choix || !g.a);
+  }
+  const YTERR = { quotaExceeded: 'la limite gratuite de YouTube est atteinte pour aujourd’hui, réessaie demain', rateLimitExceeded: 'trop de demandes à YouTube, réessaie dans quelques minutes', uploadLimitExceeded: 'la chaîne a atteint sa limite de vidéos pour aujourd’hui, réessaie demain', youtubeSignupRequired: 'ce compte Google n’a pas de chaîne YouTube', invalidTitle: 'YouTube refuse ce titre', invalidDescription: 'YouTube refuse cette description', invalidPublishAt: 'YouTube refuse cette heure de sortie' };
+  const ytRefus = (st, j) => { const e = j?.error, k = e?.errors?.[0]?.reason; return st === 429 ? { message: YTERR.rateLimitExceeded } : { message: YTERR[k] || 'YouTube a refusé (' + (k || st) + (e?.message ? ' : ' + String(e.message).replace(/<[^>]*>/g, '').slice(0, 140) : '') + ')' }; };
+  async function yt(chemin, o = {}) {
+    const a = o.jeton || await ytAcces(); let r;
+    try { r = await fetch(YT.api + chemin, { method: o.methode || 'GET', headers: { authorization: 'Bearer ' + a, ...(o.corps ? { 'content-type': 'application/json; charset=UTF-8' } : {}), ...o.entetes }, body: o.corps ? JSON.stringify(o.corps) : undefined, signal: AbortSignal.timeout(30000) }); } catch { throw YTMUET; }
+    if (r.status === 401) { if (!o.jeton) ranger('YouTube', { ...acc('YouTube'), e: 0 }); throw YTRELIE; }
+    if (r.ok && o.brut) return r;
+    const j = await r.json().catch(() => null); if (!r.ok) throw ytRefus(r.status, j); return j;
+  }
+  /* Un envoi : le statut arrive par XHR car lui seul donne l'avancement. */
+  const pousser = (lien, corps, plage, avance) => new Promise((y, x) => { const q = new XMLHttpRequest(); let tout = !corps; q.open('PUT', lien); q.setRequestHeader('content-range', plage); q.upload.onprogress = e => avance?.(e.loaded); q.upload.onload = () => { tout = true; }; q.onload = () => y({ st: q.status, plage: q.getResponseHeader('range'), j: (() => { try { return JSON.parse(q.responseText); } catch { return null; } })() }); q.onerror = q.onabort = () => x({ coupe: 1, tout }); q.send(corps); });
+  async function ytEnvoyer(o) {
+    const f = o.fichier, N = f?.size; if (!N) throw { message: 'choisis à nouveau la vidéo, elle n’est plus en mémoire' };
+    const corps = { snippet: { title: o.titre, description: o.texte.replace(/[<>]/g, ''), categoryId: '20' }, status: { privacyStatus: 'private', publishAt: new Date(o.at).toISOString(), ...(o.ia ? { containsSyntheticMedia: true } : {}) } };
+    const ouvrir = async () => {
+      const r = await yt('/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', { methode: 'POST', brut: 1, corps, entetes: { 'x-upload-content-length': String(N), 'x-upload-content-type': /\.mov$/i.test(f.name) ? 'video/quicktime' : 'video/mp4' } }), l = r.headers.get('location');
+      if (!l || !new URL(l).hostname.endsWith('.googleapis.com')) throw { message: 'YouTube n’a pas ouvert l’envoi, réessaie' }; return l;
+    };
+    const DOUTE = { doute: 1, message: 'pas de réponse de YouTube : vérifie sur la chaîne avant de recommencer' };
+    let lien = await ouvrir(), de = 0, rate = 0, tout = false, neuf = false;
+    for (;;) {
+      let r;
+      try {
+        if (rate) { r = await pousser(lien, null, 'bytes */' + N); if (r.st === 308) { de = r.plage ? +r.plage.split('-')[1] + 1 : 0; tout = false; r = null; } }
+        r ??= await pousser(lien, f.slice(de), `bytes ${de}-${N - 1}/${N}`, n => o.avance?.(Math.min(1, (de + n) / N)));
+        if (r.st >= 500 || r.st === 408 || r.st === 429 || r.st === 308) throw { coupe: 1 };
+      } catch (e) {
+        if (!e?.coupe) throw e; tout ||= !!e.tout;
+        if (++rate > 6) throw tout ? DOUTE : { message: 'l’envoi vers YouTube a été coupé. Vérifie ta connexion et recommence' };
+        await pause(1500 * rate); continue;
+      }
+      if (r.st === 200 || r.st === 201) { if (!r.j?.id) throw DOUTE; o.avance?.(1); return ytVoir(r.j); }
+      if ((r.st === 404 || r.st === 410) && !neuf) { if (tout) throw DOUTE; neuf = true; rate = de = 0; lien = await ouvrir(); continue; }
+      throw ytRefus(r.st, r.j);
+    }
+  }
+  const YTKO = { codec: 'format vidéo refusé', conversion: 'conversion impossible', invalidFile: 'fichier illisible', emptyFile: 'fichier vide', tooSmall: 'fichier trop petit', uploadAborted: 'envoi interrompu', copyright: 'droits d’auteur', duplicate: 'vidéo déjà présente sur la chaîne', inappropriate: 'contenu refusé', length: 'vidéo trop longue', termsOfUse: 'règles de YouTube' };
+  const ytVoir = v => { const s = v.status || {}, o = (status, why) => ({ id: 'yt-' + v.id, status, url: status === 'sent' ? 'https://www.youtube.com/shorts/' + v.id : '', why: why || '' }); return s.uploadStatus === 'failed' || s.uploadStatus === 'rejected' ? o('error', 'YouTube a refusé la vidéo : ' + (YTKO[s.failureReason || s.rejectionReason] || s.failureReason || s.rejectionReason || 'raison inconnue') + '.') : s.privacyStatus === 'public' ? o('sent') : s.publishAt ? o('scheduled') : o('draft', 'La vidéo est sur la chaîne, mais en privé et sans heure de sortie. Programme-la dans YouTube Studio.'); };
+  const ytLire = async id => (await yt('/youtube/v3/videos?part=status&id=' + encodeURIComponent(id))).items?.[0];
+  async function ytAnnuler(id) {
+    const v = await ytLire(id); if (!v) return; if (v.status.privacyStatus === 'public') throw { message: 'elle est déjà publiée, supprime-la dans YouTube Studio' };
+    const { embeddable, license, publicStatsViewable, selfDeclaredMadeForKids } = v.status, r = await yt('/youtube/v3/videos?part=status', { methode: 'PUT', corps: { id, status: { privacyStatus: 'private', embeddable, license, publicStatsViewable, selfDeclaredMadeForKids } } });
+    if (r?.status?.privacyStatus !== 'private' || r.status.publishAt) throw { message: 'annulation non confirmée par YouTube, vérifie sur la chaîne' };
+  }
 
   /* ---------- publication ---------- */
-  /* TikTok, Instagram (Reel) et YouTube (toujours en Short), par l'API officielle du service, a travers le relais. */
+  /* TikTok et Instagram (Reel), par l'API officielle du service, a travers le relais. YouTube a son propre chemin, ci-dessus. */
   const P = 'Buffer', TROP = { code: 'rate_limited', message: 'trop de demandes, réessaie dans quelques minutes' };
   const perdu = rate => { if (rate) { ranger(P, {}); throw { code: 'needs_reauth' }; } };
   async function gql(query, variables, rate) {
@@ -244,12 +324,14 @@
     return j.data;
   }
   let cpt = null, cptT = 0;
-  async function comptes(neuf) {
+  const avecYT = m => { const { a, nom } = acc('YouTube'); return a ? { ...m, youtube: { nom: nom || 'MEO Studio', bloc: '' } } : m; };
+  async function comptes(neuf) { return avecYT(await comptesB(neuf)); }
+  async function comptesB(neuf) {
     if (!neuf && cpt && Date.now() - cptT < 6e4) return cpt;
     const { account } = await gql('query{account{organizations{id}}}'); let mieux = null, bon = true;
     for (const o of account.organizations) {
       const { channels } = await gql('query($i:ChannelsInput!){channels(input:$i){id service type name displayName isDisconnected isLocked isQueuePaused}}', { i: { organizationId: o.id } }), c = { org: o.id, n: 0 };
-      for (const k of ['tiktok', 'instagram', 'youtube']) {
+      for (const k of ['tiktok', 'instagram']) {
         const l = channels.filter(x => x.service === k), x = l.find(x => /meo/i.test(x.name + (x.displayName || ''))) || l[0]; if (!x) continue;
         c.n++; c[k] = { id: x.id, nom: x.displayName || x.name, bloc: x.isDisconnected || x.isLocked ? 'Ce compte doit être reconnecté à la publication.' : x.isQueuePaused ? 'Les publications de ce compte sont en pause.' : k === 'instagram' && x.type === 'profile' ? 'Ce compte Instagram est personnel. Passe-le en compte professionnel (gratuit, dans Instagram), puis reconnecte-le.' : '' };
         if (c[k].bloc) bon = false;
@@ -257,7 +339,7 @@
       if (!mieux || c.n > mieux.n) mieux = c;
     }
     if (!mieux) throw { message: "aucun compte n'est relié à la publication" };
-    if (bon && mieux.n === 3) { cpt = mieux; cptT = Date.now(); }
+    if (bon && mieux.n === 2) { cpt = mieux; cptT = Date.now(); }
     return mieux;
   }
   /* Envoi par morceaux (protocole tus). Une coupure reprend la ou elle en etait. */
@@ -292,9 +374,12 @@
   const voir = p => ({ id: p.id, status: p.status, url: p.externalLink || '', why: p.error?.message || '' });
   const publier = {
     comptes, envoyer,
+    /* A appeler juste apres le clic : ouvre la fenetre de Google si l'acces a YouTube manque ou a expire. */
+    youtube: () => ytAcces(),
     async programmer(o) {
+      if (o.reseau === 'youtube') return ytEnvoyer(o);
       const T = await comptes(), c = T[o.reseau], ia = o.ia ? { isAiGenerated: true } : {}; if (!c) throw { message: "ce compte n'est pas relié à la publication" };
-      const metadata = o.reseau === 'youtube' ? { youtube: { type: 'short', title: o.titre, categoryId: '20', privacy: 'public' } } : o.reseau === 'instagram' ? { instagram: { type: 'reel', shouldShareToFeed: true, ...ia } } : { tiktok: ia };
+      const metadata = o.reseau === 'instagram' ? { instagram: { type: 'reel', shouldShareToFeed: true, ...ia } } : { tiktok: ia };
       try {
         const { createPost: r } = await gql('mutation($i:CreatePostInput!){createPost(input:$i){__typename ...on PostActionSuccess{post{id status}}...on MutationError{message}}}', { i: { channelId: c.id, schedulingType: 'automatic', mode: 'customScheduled', dueAt: new Date(o.at).toISOString(), text: o.texte, assets: [{ video: { id: o.video } }], metadata } });
         if (!r?.post?.id) throw { message: r?.__typename === 'LimitReachedError' ? 'la limite de vidéos programmées est atteinte sur ce réseau (10 à la fois en gratuit). Attends qu’une vidéo soit partie' : r?.message || 'demande refusée' }; return voir(r.post);
@@ -306,14 +391,14 @@
         throw e;
       }
     },
-    /* Limites du jour, avant de programmer : { youtube: { limite, plein } }. Sans reponse, on n'empeche rien. */
+    /* Limites du jour, avant de programmer : { tiktok: { limite, plein } }. Sans reponse, on n'empeche rien. */
     async places(noms, at) {
-      const T = await comptes(), l = noms.map(k => T[k]).filter(Boolean), o = {}; if (!l.length) return o;
+      noms = noms.filter(k => k !== 'youtube'); if (!noms.length) return {}; const T = await comptes(), l = noms.map(k => T[k]).filter(Boolean), o = {}; if (!l.length) return o;
       try { const { dailyPostingLimits: d } = await gql('query($i:DailyPostingLimitsInput!){dailyPostingLimits(input:$i){channelId isAtLimit limit}}', { i: { channelIds: l.map(c => c.id), date: new Date(at).toISOString() } }); for (const k of noms) { const x = d.find(x => x.channelId === T[k]?.id); if (x) o[k] = { limite: x.limit, plein: x.isAtLimit }; } } catch (e) { if (e?.code) throw e; }
       return o;
     },
-    async annuler(id) { const { deletePost: r } = await gql('mutation($i:DeletePostInput!){deletePost(input:$i){...on DeletePostSuccess{id}...on MutationError{message}}}', { i: { id } }); if (!r?.id) throw { message: r?.message || 'annulation non confirmée' }; },
-    async etat(id) { return voir((await gql('query($i:PostInput!){post(input:$i){id status externalLink error{message}}}', { i: { id } })).post); }
+    async annuler(id) { if (id.startsWith('yt-')) return ytAnnuler(id.slice(3)); const { deletePost: r } = await gql('mutation($i:DeletePostInput!){deletePost(input:$i){...on DeletePostSuccess{id}...on MutationError{message}}}', { i: { id } }); if (!r?.id) throw { message: r?.message || 'annulation non confirmée' }; },
+    async etat(id) { if (id.startsWith('yt-')) { const v = await ytLire(id.slice(3)); return v ? ytVoir(v) : { id, status: 'error', url: '', why: 'La vidéo n’est plus sur la chaîne.' }; } return voir((await gql('query($i:PostInput!){post(input:$i){id status externalLink error{message}}}', { i: { id } })).post); }
   };
 
   /* IA : modele gratuit de Cloudflare, par le relais (liaison « AI » du serveur). Aucune cle, reservee a l'equipe, quota par jour. */
