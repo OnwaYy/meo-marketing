@@ -3,13 +3,13 @@
    Seul un membre de l'équipe connecté au site peut s'en servir, et seulement vers les adresses de la liste ci-dessous. */
 const SITE = 'https://onwayy.github.io';
 const SB = 'https://hyckjouwpdyuxgozudsz.supabase.co', CLE = 'sb_publishable_E9M3NpccNDb1n4dMFHQMyg_8rTmrG9Z'; // clé publique du site
-const VERS = { vidiq: 'https://mcp.vidiq.com', windsor: 'https://mcp.windsor.ai', tiktok: 'https://mcp.buffer.com', tiktokauth: 'https://auth.buffer.com' };
+const VERS = { windsor: 'https://mcp.windsor.ai', pub: 'https://api.buffer.com', tiktokauth: 'https://auth.buffer.com' }, FICHIERS = 'https://uploads.buffer.com';
 const GROUPE = 514631520;
 const PROCHES = { 'Snipe For Baddies': 10780590016, 'Break and Steal a Baddie': 10775968209, 'Throw Food For Baddies': 10773616048, 'Jump To Steal Baddies': 10771288526 };
 
-const CORS = { 'access-control-allow-origin': SITE, 'access-control-allow-methods': 'GET, POST, PUT, DELETE', 'access-control-max-age': '86400', vary: 'origin',
-  'access-control-allow-headers': 'authorization, content-type, accept, content-range, mcp-session-id, mcp-protocol-version, x-equipe-token, x-goog-resumable, x-upload-content-type, x-upload-content-length',
-  'access-control-expose-headers': 'mcp-session-id, www-authenticate, location, range, x-relais' };
+const CORS = { 'access-control-allow-origin': SITE, 'access-control-allow-methods': 'GET, HEAD, POST, PATCH, DELETE', 'access-control-max-age': '86400', vary: 'origin',
+  'access-control-allow-headers': 'authorization, content-type, accept, mcp-session-id, mcp-protocol-version, x-equipe-token, tus-resumable, upload-length, upload-metadata, upload-offset',
+  'access-control-expose-headers': 'mcp-session-id, www-authenticate, location, upload-offset, retry-after, x-relais' };
 const rep = (statut, corps, plus) => new Response(typeof corps === 'string' ? corps : JSON.stringify(corps), { status: statut, headers: { ...CORS, 'content-type': 'application/json', 'x-relais': '1', ...plus } });
 
 /* Membre de l'équipe : la base ne montre la table « equipe » qu'à ses membres. Réponse gardée 10 minutes en mémoire. */
@@ -45,23 +45,21 @@ export default {
   async fetch(req) {
     const url = new URL(req.url), chemin = url.pathname;
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (chemin === '/') return rep(200, { relais: 'MEO Studio', etat: 'ok' });
+    if (chemin === '/') return rep(200, { relais: 'MEO Studio', etat: 'ok', version: 2 });
     if (req.headers.get('origin') !== SITE) return rep(403, { erreur: 'origine' });
     try {
       if (chemin === '/roblox') return rep(200, await roblox());
       if (!await membre(req.headers.get('x-equipe-token'))) return rep(403, { erreur: 'equipe' });
 
-      /* Envoi d'une vidéo, par morceaux, vers l'espace de stockage donné par le service de publication. */
-      if (chemin === '/envoi') {
-        const u = new URL(url.searchParams.get('u') || '');
-        if (u.protocol !== 'https:' || u.hostname !== 'storage.googleapis.com' || !u.pathname.startsWith('/vidiq-user-videos/') || !['POST', 'PUT'].includes(req.method)) return rep(403, { erreur: 'adresse' });
-        const h = garder(req.headers, ['content-type', 'content-range', 'x-goog-resumable', 'x-upload-content-type', 'x-upload-content-length']), n = +req.headers.get('content-length') || 0;
-        let corps = null;
-        if (n) corps = typeof FixedLengthStream === 'function' ? req.body.pipeThrough(new FixedLengthStream(n)) : await req.arrayBuffer();
-        const r = await fetch(u, { method: req.method, headers: h, body: corps, redirect: 'manual' }), plus = {};
-        for (const k of ['location', 'range']) if (r.headers.get(k)) plus[k] = r.headers.get(k);
-        /* 308 veut dire « continue » : le navigateur le prendrait pour une redirection, on le donne donc dans la réponse. */
-        return rep(200, { statut: r.status, range: plus.range || '', location: plus.location || '', detail: r.status >= 400 ? (await r.text()).slice(0, 300) : '' });
+      /* Envoi d'une vidéo, par morceaux, vers le service de publication : /envoi/uploads... */
+      if (chemin.startsWith('/envoi/')) {
+        const suite = chemin.slice(6), corps = +req.headers.get('content-length') || 0;
+        if (!/^\/uploads(\/|$)/.test(suite) || !['POST', 'PATCH', 'HEAD'].includes(req.method)) return rep(403, { erreur: 'adresse' });
+        const r = await fetch(FICHIERS + suite + url.search, { method: req.method, headers: garder(req.headers, ['authorization', 'content-type', 'tus-resumable', 'upload-length', 'upload-metadata', 'upload-offset']), redirect: 'manual',
+          body: !corps ? null : typeof FixedLengthStream === 'function' ? req.body.pipeThrough(new FixedLengthStream(corps)) : await req.arrayBuffer() });
+        const h = new Headers({ ...CORS, 'x-relais': '1', 'cache-control': 'no-store' });
+        for (const k of ['content-type', 'location', 'upload-offset', 'retry-after']) if (r.headers.get(k)) h.set(k, r.headers.get(k));
+        return new Response(r.status === 204 || req.method === 'HEAD' ? null : r.body, { status: r.status, headers: h });
       }
 
       /* Demandes aux services : /r/<service>/<chemin> */

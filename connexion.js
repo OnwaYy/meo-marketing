@@ -148,12 +148,12 @@
     async delete(id) { if (String(id).startsWith('s-')) await sb.storage.from('images').remove([id]); }
   };
   /* ---------- services ---------- */
-  /* Statistiques, publication et TikTok refusent de parler directement a un site : tout passe par le relais (relais/relais.js,
+  /* Statistiques et publication refusent de parler directement a un site : tout passe par le relais (relais/relais.js,
      installe sur Cloudflare, sans aucune cle). Chacun se connecte avec un bouton ; les acces restent dans son navigateur. */
   const RELAIS = 'https://noisy-resonance-5aaf.meostudiooff.workers.dev', ICI = 'https://onwayy.github.io/meo-marketing/';
   const SVC = {
-    vidIQ: { titre: 'Publication', detail: 'Envoie et programme les vidéos sur Instagram et YouTube.', r: 'vidiq', ch: '/mcp', res: 'https://mcp.vidiq.com/mcp', iss: 'https://mcp.vidiq.com/mcp', auth: 'https://mcp.vidiq.com/mcp/authorize', jeton: ['vidiq', '/mcp/token'], inscr: ['vidiq', '/mcp/register'], scope: 'api' },
-    Buffer: { titre: 'Publication TikTok', detail: 'Programme les vidéos TikTok visibles par tout le monde.', r: 'tiktok', ch: '/mcp', res: 'https://mcp.buffer.com/mcp', iss: 'https://auth.buffer.com', auth: 'https://auth.buffer.com/auth', jeton: ['tiktokauth', '/token'], inscr: ['tiktokauth', '/reg'], scope: 'account:read posts:read posts:write assets:read assets:write offline_access', plus: { prompt: 'consent' } },
+    /* id : le site est declare une fois pour toutes dans les reglages du service (App Clients). Cet identifiant est public. */
+    Buffer: { titre: 'Publication', detail: 'Envoie et programme tes vidéos sur TikTok, Instagram et YouTube.', id: '9Q2_q6qFlL4jtrHOqmQ0Sv3WupyPZxnt_GDGVoz6RWj', iss: 'https://auth.buffer.com', auth: 'https://auth.buffer.com/auth', jeton: ['tiktokauth', '/token'], scope: 'account:read posts:read posts:write assets:read assets:write offline_access', plus: { prompt: 'consent' } },
     'Windsor.ai': { titre: 'Statistiques', detail: 'Lit les chiffres de TikTok, Instagram et YouTube.', r: 'windsor', ch: '/', res: 'https://mcp.windsor.ai/', iss: 'https://mcp.windsor.ai/', auth: 'https://mcp.windsor.ai/authorize', jeton: ['windsor', '/token'], inscr: ['windsor', '/register'], scope: 'offline_access' }
   };
   const acc = n => { try { return JSON.parse(localStorage.getItem('meo-svc-' + n)) || {}; } catch { return {}; } }, ranger = (n, v) => { localStorage.setItem('meo-svc-' + n, JSON.stringify(v)); dispatchEvent(new Event('meo-services')); };
@@ -167,10 +167,10 @@
     if (r.status === 403 && /"erreur":"(equipe|origine)"/.test(await r.clone().text())) throw { message: 'ta session a expiré, déconnecte-toi puis reconnecte-toi' };
     return r;
   }
-  const versJeton = async (n, d) => { const s = SVC[n], r = await relais('/r/' + s.jeton.join(''), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ client_id: acc(n).id, resource: s.res, ...d }).toString() }); return [r.status, await r.json().catch(() => ({}))]; };
+  const versJeton = async (n, d) => { const s = SVC[n], r = await relais('/r/' + s.jeton.join(''), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ client_id: s.id || acc(n).id, ...(s.res ? { resource: s.res } : {}), ...d }).toString() }); return [r.status, await r.json().catch(() => ({}))]; };
   const gagner = (n, j) => ranger(n, { ...acc(n), a: j.access_token, r: j.refresh_token || acc(n).r, e: Date.now() + (j.expires_in || 3600) * 1000 });
   async function relier(n) {
-    const s = SVC[n]; let g = acc(n);
+    const s = SVC[n]; let g = s.id ? { id: s.id } : acc(n);
     if (!g.id) {
       const r = await relais('/r/' + s.inscr.join(''), { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ client_name: 'MEO Studio Marketing', redirect_uris: [ICI], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', scope: s.scope }) }), j = await r.json().catch(() => ({}));
       if (!j.client_id) throw { message: 'le service a refusé la connexion' + (j.error_description ? ' : ' + String(j.error_description).slice(0, 120) : '') };
@@ -178,7 +178,7 @@
     }
     const v = hasard(48), etat = hasard(18);
     localStorage.setItem('meo-relier', JSON.stringify({ n, v, etat, t: Date.now(), h: location.hash }));
-    location.href = s.auth + '?' + new URLSearchParams({ response_type: 'code', client_id: g.id, redirect_uri: ICI, scope: s.scope, state: etat, code_challenge: b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))), code_challenge_method: 'S256', resource: s.res, ...s.plus });
+    location.href = s.auth + '?' + new URLSearchParams({ response_type: 'code', client_id: g.id, redirect_uri: ICI, scope: s.scope, state: etat, code_challenge: b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))), code_challenge_method: 'S256', ...(s.res ? { resource: s.res } : {}), ...s.plus });
   }
   const revenu = (async () => {
     if (!retour) return null; await connecte; const { n, v, code, refus, iss } = retour, s = SVC[n];
@@ -199,7 +199,7 @@
       gagner(n, j); return j.access_token;
     });
   }
-  /* Langage commun aux trois services (MCP) : une session, puis des outils. */
+  /* Statistiques (MCP) : une session, puis des outils. */
   const ses = {}; let num = 0;
   async function dire(n, method, params, o = {}) {
     const s = SVC[n], a = await acces(n, o.rate), q = ses[n] || {}, id = o.avis ? undefined : ++num;
@@ -230,21 +230,91 @@
   };
   const services = { pret: !!RELAIS, liste: () => Object.entries(SVC).map(([n, s]) => ({ n, titre: s.titre, detail: s.detail, relie: !!acc(n).a })), relier, oublier(n) { delete ses[n]; ranger(n, { id: acc(n).id }); }, revenu };
 
-  /* Envoi d'une video par morceaux, a travers le relais. Une coupure reprend la ou elle en etait. */
-  const envoi = { async envoyer(u, f, type, avance) {
-    const go = async (cible, o) => { const r = await relais('/envoi?u=' + encodeURIComponent(cible), o), j = await r.json().catch(() => null); if (!r.ok || !j) throw PANNE; return j; };
-    const d = await go(u, { method: 'POST', headers: { 'x-goog-resumable': 'start', 'x-upload-content-type': type, 'x-upload-content-length': String(f.size) } });
-    if (!d.location) throw { message: "le début de l'envoi a été refusé (" + d.statut + ')' };
-    const M = f.size > 4e7 ? 8388608 : 2097152, suite = r => r.range ? +r.range.split('-').pop() + 1 : 0;
+  /* ---------- publication ---------- */
+  /* TikTok, Instagram (Reel) et YouTube (toujours en Short), par l'API officielle du service, a travers le relais. */
+  const P = 'Buffer', TROP = { code: 'rate_limited', message: 'trop de demandes, réessaie dans quelques minutes' };
+  const perdu = rate => { if (rate) { ranger(P, {}); throw { code: 'needs_reauth' }; } };
+  async function gql(query, variables, rate) {
+    const a = await acces(P, rate), r = await relais('/r/pub/', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', authorization: 'Bearer ' + a }, body: JSON.stringify({ query, variables }) });
+    const j = await r.json().catch(() => ({})), e = j.errors?.[0], code = e?.extensions?.code;
+    if (r.status === 401 || code === 'UNAUTHORIZED') { perdu(rate); return gql(query, variables, a); }
+    if (r.status === 429 || code === 'RATE_LIMIT_EXCEEDED') throw TROP;
+    if (r.status >= 500 || code === 'UNEXPECTED') throw PANNE;
+    if (e || !j.data) throw { message: String(e?.message || 'pas de réponse (' + r.status + ')').slice(0, 220) };
+    return j.data;
+  }
+  let cpt = null, cptT = 0;
+  async function comptes(neuf) {
+    if (!neuf && cpt && Date.now() - cptT < 6e4) return cpt;
+    const { account } = await gql('query{account{organizations{id}}}'); let mieux = null, bon = true;
+    for (const o of account.organizations) {
+      const { channels } = await gql('query($i:ChannelsInput!){channels(input:$i){id service type name displayName isDisconnected isLocked isQueuePaused}}', { i: { organizationId: o.id } }), c = { org: o.id, n: 0 };
+      for (const k of ['tiktok', 'instagram', 'youtube']) {
+        const l = channels.filter(x => x.service === k), x = l.find(x => /meo/i.test(x.name + (x.displayName || ''))) || l[0]; if (!x) continue;
+        c.n++; c[k] = { id: x.id, nom: x.displayName || x.name, bloc: x.isDisconnected || x.isLocked ? 'Ce compte doit être reconnecté à la publication.' : x.isQueuePaused ? 'Les publications de ce compte sont en pause.' : k === 'instagram' && x.type === 'profile' ? 'Ce compte Instagram est personnel. Passe-le en compte professionnel (gratuit, dans Instagram), puis reconnecte-le.' : '' };
+        if (c[k].bloc) bon = false;
+      }
+      if (!mieux || c.n > mieux.n) mieux = c;
+    }
+    if (!mieux) throw { message: "aucun compte n'est relié à la publication" };
+    if (bon && mieux.n === 3) { cpt = mieux; cptT = Date.now(); }
+    return mieux;
+  }
+  /* Envoi par morceaux (protocole tus). Une coupure reprend la ou elle en etait. */
+  async function envoyer(f, avance, encore) {
+    const { org } = await comptes(), t64 = x => btoa(String.fromCharCode(...new TextEncoder().encode(x))), HOTE = 'https://uploads.buffer.com';
+    const go = async (chemin, o, rate) => {
+      const a = await acces(P, rate), r = await relais('/envoi' + chemin, { ...o, headers: { 'tus-resumable': '1.0.0', ...o.headers, authorization: 'Bearer ' + a } });
+      if (r.status === 401) { perdu(rate); return go(chemin, o, a); }
+      if (r.status >= 500 || r.status === 429) throw PANNE; return r;
+    };
+    const refus = async r => { const t = await r.text().catch(() => ''); let m = t; try { const j = JSON.parse(t); m = j.error || j.message || t; } catch {} return { stop: 1, message: r.status === 413 ? 'fichier trop lourd, 1 Go maximum' : r.status === 415 ? 'ce format de vidéo est refusé, choisis un MP4 ou un MOV' : r.status === 403 && /scope/.test(t) ? "l'autorisation d'envoyer des vidéos manque : déconnecte puis reconnecte « Publication » dans Comptes" : "l'envoi a été refusé (" + r.status + (m ? ' : ' + String(m).slice(0, 160) : '') + ')' }; };
+    const d = await go('/uploads', { method: 'POST', headers: { 'upload-length': String(f.size), 'upload-metadata': `filename ${t64('video.' + f.name.split('.').pop().toLowerCase())},organizationId ${t64(org)}` } });
+    if (d.status !== 201 || !d.headers.get('location')) throw await refus(d);
+    const lien = new URL(d.headers.get('location'), HOTE + '/uploads'); if (lien.origin !== HOTE) throw { message: "l'adresse d'envoi est inattendue" };
+    const ici = lien.pathname + lien.search, M = f.size > 4e7 ? 8388608 : 5242880;
     for (let o = 0, rate = 0; ;) {
       try {
-        const fin = Math.min(o + M, f.size), r = rate ? await go(d.location, { method: 'PUT', headers: { 'content-range': 'bytes */' + f.size } }) : await go(d.location, { method: 'PUT', headers: { 'content-type': type, 'content-range': `bytes ${o}-${fin - 1}/${f.size}` }, body: f.slice(o, fin) });
-        if (r.statut === 200 || r.statut === 201) { avance(1); return; }
-        if (r.statut !== 308) throw { stop: r.statut >= 400 && r.statut < 500 && r.statut !== 408 && r.statut !== 429, message: "l'envoi a été refusé (" + r.statut + ')' };
-        o = suite(r); rate = 0; avance(o / f.size);
-      } catch (e) { if (e.stop || ++rate > 5) throw e.stop ? e : { message: "l'envoi a été coupé. Vérifie ta connexion et recommence" }; await pause(1500 * rate); }
+        if (rate) { const h = await go(ici, { method: 'HEAD' }); if (!h.ok) throw { neuf: 1 }; o = +h.headers.get('upload-offset') || 0; if (o >= f.size) throw { neuf: 1 }; }
+        const r = await go(ici, { method: 'PATCH', headers: { 'content-type': 'application/offset+octet-stream', 'upload-offset': String(o) }, body: f.slice(o, Math.min(o + M, f.size)) });
+        if (r.status === 200) { const j = await r.json(); if (!j.id) throw PANNE; if (j.status === 'failed') throw { stop: 1, message: 'la vidéo est illisible, réexporte-la en MP4' }; avance(1); return j; }
+        if (r.status === 409) { rate++; continue; }
+        if (r.status !== 204) throw await refus(r);
+        o = +r.headers.get('upload-offset') || o + M; rate = 0; avance(o / f.size);
+      } catch (e) {
+        if (e?.stop || e?.code) throw e;
+        if (e?.neuf && !encore) return envoyer(f, avance, 1);
+        if (e?.neuf || ++rate > 5) throw { message: "l'envoi a été coupé. Vérifie ta connexion et recommence" };
+        await pause(1500 * rate);
+      }
     }
-  } };
+  }
+  const voir = p => ({ id: p.id, status: p.status, url: p.externalLink || '', why: p.error?.message || '' });
+  const publier = {
+    comptes, envoyer,
+    async programmer(o) {
+      const T = await comptes(), c = T[o.reseau], ia = o.ia ? { isAiGenerated: true } : {}; if (!c) throw { message: "ce compte n'est pas relié à la publication" };
+      const metadata = o.reseau === 'youtube' ? { youtube: { type: 'short', title: o.titre, categoryId: '20', privacy: 'public' } } : o.reseau === 'instagram' ? { instagram: { type: 'reel', shouldShareToFeed: true, ...ia } } : { tiktok: ia };
+      try {
+        const { createPost: r } = await gql('mutation($i:CreatePostInput!){createPost(input:$i){__typename ...on PostActionSuccess{post{id status}}...on MutationError{message}}}', { i: { channelId: c.id, schedulingType: 'automatic', mode: 'customScheduled', dueAt: new Date(o.at).toISOString(), text: o.texte, assets: [{ video: { id: o.video } }], metadata } });
+        if (!r?.post?.id) throw { message: r?.__typename === 'LimitReachedError' ? 'la limite de vidéos programmées est atteinte sur ce réseau (10 à la fois en gratuit). Attends qu’une vidéo soit partie' : r?.message || 'demande refusée' }; return voir(r.post);
+      } catch (e) {
+        if (e !== PANNE) throw e;
+        /* Reponse perdue : la publication est peut-etre deja enregistree. On verifie avant de la declarer ratee, pour ne jamais la mettre en double. */
+        await pause(2500);
+        try { const { posts } = await gql('query($i:PostsInput!){posts(first:20,input:$i){edges{node{id text status}}}}', { i: { organizationId: T.org, filter: { channelIds: [c.id], status: ['scheduled'], dueAt: { start: new Date(o.at - 6e4).toISOString(), end: new Date(o.at + 6e4).toISOString() } } } }), x = posts.edges.map(q => q.node).find(q => (q.text || '').trim() === o.texte); if (x) return voir(x); } catch { throw { doute: 1, message: "pas de réponse : vérifie sur le compte avant de recommencer" }; }
+        throw e;
+      }
+    },
+    /* Limites du jour, avant de programmer : { youtube: { limite, plein } }. Sans reponse, on n'empeche rien. */
+    async places(noms, at) {
+      const T = await comptes(), l = noms.map(k => T[k]).filter(Boolean), o = {}; if (!l.length) return o;
+      try { const { dailyPostingLimits: d } = await gql('query($i:DailyPostingLimitsInput!){dailyPostingLimits(input:$i){channelId isAtLimit limit}}', { i: { channelIds: l.map(c => c.id), date: new Date(at).toISOString() } }); for (const k of noms) { const x = d.find(x => x.channelId === T[k]?.id); if (x) o[k] = { limite: x.limit, plein: x.isAtLimit }; } } catch (e) { if (e?.code) throw e; }
+      return o;
+    },
+    async annuler(id) { const { deletePost: r } = await gql('mutation($i:DeletePostInput!){deletePost(input:$i){...on DeletePostSuccess{id}...on MutationError{message}}}', { i: { id } }); if (!r?.id) throw { message: r?.message || 'annulation non confirmée' }; },
+    async etat(id) { return voir((await gql('query($i:PostInput!){post(input:$i){id status externalLink error{message}}}', { i: { id } })).post); }
+  };
 
   /* Chiffres Roblox : en direct par le relais (une minute), et l'historique dans le fichier public du robot GitHub
      (robot/roblox.mjs). Aucune requete Supabase. Si le relais manque, le fichier suffit. */
@@ -272,6 +342,6 @@
   }
   maj(); setInterval(maj, 300000); document.addEventListener('visibilitychange', () => { if (!document.hidden) maj(); });
 
-  const espaces = { db, assets, mcp, roblox, services, envoi: RELAIS ? envoi : null, sample: null, desktop: null };
+  const espaces = { db, assets, mcp, roblox, services, publier: RELAIS ? publier : null, sample: null, desktop: null };
   window.claude = { use: async n => { await connecte; return espaces[n] ?? null; } };
 })();

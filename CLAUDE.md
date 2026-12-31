@@ -6,6 +6,8 @@
 - Nouveau champ ou nouvelle table : donner le SQL à faire passer par Irvyn AVANT de publier, et mettre à jour `base-de-donnees/schema.sql`.
 - Quota Supabase à préserver : ne jamais relire une table entière à chaque changement (voir `appliquer` dans `connexion.js`). Les chiffres Roblox viennent du robot GitHub (`robot/roblox.mjs`) et ne s'écrivent jamais dans Supabase.
 - Design : style Apple. Le bleu sert aux actions, le dégradé MEO au logo et à ce que fait Claude. Contraste 4,5:1 minimum, clair et sombre.
-- Pas encore branchés : statistiques, publication, mails, IA. Ils doivent passer par des fonctions serveur Supabase qui gardent les clés.
+- Statistiques et publication passent par le relais Cloudflare (`relais/relais.js`, sans clé, réservé à l'équipe) avec OAuth PKCE ; les accès restent dans le navigateur. L'identifiant `id` de `SVC.Buffer` est public. Ne jamais afficher le nom du service de publication à l'écran.
+- Une modification de `relais/relais.js` doit être collée à la main dans Cloudflare : le dire à l'utilisateur, et augmenter `version` dans la réponse de `/`.
+- Pas encore branchés : mails et IA.
 - Ne pas modifier `version.txt` ni les numéros `?v=` : `publier.ps1` s'en charge.
 - À la fin d'un changement, donner la ligne à coller : `powershell -ExecutionPolicy Bypass -File .\publier.ps1 "..."`

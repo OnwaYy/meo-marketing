@@ -29,6 +29,7 @@ Ouvre `index.html` d'un double-clic. **Attention : c'est la vraie base**, ce que
 | `index.html` | Toute l'interface |
 | `connexion.js` | Portail de connexion, base de données, images, mises à jour |
 | `robot/roblox.mjs` | Lit les chiffres publics de Roblox, lancé par GitHub (`.github/workflows/roblox.yml`), sans utiliser Supabase |
+| `relais/relais.js` | Petit serveur gratuit (Cloudflare Workers) qui transmet les demandes du site aux services de publication et de statistiques. Aucune clé dedans |
 | `icone.png` | Icône de l'app installée, coins arrondis |
 | `supabase.js` | Bibliothèque Supabase 2.121.0, ne pas modifier |
 | `base-de-donnees/schema.sql` | Structure de la base en place |
@@ -38,6 +39,13 @@ Ouvre `index.html` d'un double-clic. **Attention : c'est la vraie base**, ce que
 Un robot GitHub gratuit lit Roblox toutes les 5 minutes (GitHub le lance parfois en retard) et écrit `roblox.json` sur la branche `donnees`.
 L'app lit ce fichier : aucune requête Supabase. Pour le voir ou le lancer à la main : onglet **Actions** du dépôt, « Chiffres Roblox ».
 GitHub coupe ces robots après 60 jours sans mise à jour du dépôt : il suffit alors de le réactiver au même endroit.
+
+## Publier des vidéos et lire les statistiques
+Onglet **Comptes** du site, partie **Connexions** : chacun clique sur « Connecter », une fois par appareil. Les accès restent dans son navigateur.
+- **Publication** : TikTok et Instagram partent tout seuls. YouTube part toujours en Short (vidéo verticale, 3 minutes maximum), mais l'offre gratuite du service peut suspendre YouTube : le site le dit avant de programmer.
+- **Statistiques** : chiffres des 3 réseaux.
+
+`relais/relais.js` ne se publie pas avec `publier.ps1` : après une modification, il faut coller son contenu dans Cloudflare (Workers, `noisy-resonance-5aaf`, « Edit code ») et cliquer sur « Deploy ».
 
 ## Ce que ce dossier ne permet pas
 Changer la structure de la base (nouvelle table, nouveau champ) ou les fonctions serveur se fait dans Supabase, avec le compte d'Irvyn.
